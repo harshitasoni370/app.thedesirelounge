@@ -48,11 +48,14 @@ export function Header({
   onMenuViewChange,
   searchQuery,
   onSearchQueryChange,
+  showCategorySelect = true,
 }: {
   menuView?: MenuView;
   onMenuViewChange?: (view: MenuView) => void;
   searchQuery?: string;
   onSearchQueryChange?: (query: string) => void;
+  /** Controls the "jump to a subcategory" dropdown — only meaningful on pages that browse items. */
+  showCategorySelect?: boolean;
 } = {}) {
   const { count } = useCart();
   const { session, websiteConfig, deviceId } = useSession();
@@ -87,7 +90,10 @@ export function Header({
 
   const companyId = session.companyId || websiteConfig?.companyId;
   const branchId = session.branchId || websiteConfig?.branchId;
-  const { categories } = useCategories(menuView !== undefined ? branchId || null : null, companyId || null);
+  const { categories } = useCategories(
+    menuView !== undefined && showCategorySelect ? branchId || null : null,
+    companyId || null
+  );
   const currentSubcategoryId =
     (location.state as { subcategoryId?: string } | null)?.subcategoryId || "";
 
@@ -116,9 +122,14 @@ export function Header({
     Boolean(companyId && branchId) &&
     location.pathname !== "/call-waiter";
 
+  // The toolbar layout (wrap actions onto their own row on small screens)
+  // kicks in whenever the header carries menu controls or a search box.
+  const showSearch = searchQuery !== undefined && Boolean(onSearchQueryChange);
+  const isToolbar = menuView !== undefined || showSearch;
+
   return (
     <>
-      <header className={`hero__top${scrolled ? " is-scrolled" : ""}${menuView !== undefined ? " hero__top--menu" : ""}`}>
+      <header className={`hero__top${scrolled ? " is-scrolled" : ""}${isToolbar ? " hero__top--menu" : ""}`}>
         <Link to="/" className="logo">
           <img
             src={logoUrl}
@@ -137,18 +148,18 @@ export function Header({
           </span>
         </Link>
 
-        <div className={`header__actions${menuView !== undefined ? " header__actions--menu-view" : ""}`}>
-          {searchQuery !== undefined && onSearchQueryChange && (
+        <div className={`header__actions${isToolbar ? " header__actions--menu-view" : ""}`}>
+          {showSearch && (
             <input
               type="search"
               className="header__search"
-              aria-label="Search menu items"
+              aria-label="Search"
               placeholder="Search"
               value={searchQuery}
-              onChange={(event) => onSearchQueryChange(event.currentTarget.value)}
+              onChange={(event) => onSearchQueryChange?.(event.currentTarget.value)}
             />
           )}
-          {menuView !== undefined && onMenuViewChange && (
+          {menuView !== undefined && onMenuViewChange && showCategorySelect && (
             <select
               className="header__category-select"
               aria-label="Menu category"

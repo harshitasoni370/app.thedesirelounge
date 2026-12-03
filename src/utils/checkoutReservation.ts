@@ -209,7 +209,7 @@ export function normalizeDob(raw: string | null | undefined): string {
   return m ? `${m[1]}-${m[2]}-${m[3]}` : s.split(" ")[0] || "";
 }
 
-export function isValidDob(raw: string): boolean {
+export function isValidDob(raw: string, today: string): boolean {
   const value = raw.trim();
   if (!value) return true;
 
@@ -217,19 +217,15 @@ export function isValidDob(raw: string): boolean {
   if (!match) return false;
 
   const [, year, month, day] = match;
-  const date = new Date(`${value}T00:00:00`);
+  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
   if (
     Number.isNaN(date.getTime()) ||
-    date.getFullYear() !== Number(year) ||
-    date.getMonth() + 1 !== Number(month) ||
-    date.getDate() !== Number(day)
-  ) {
-    return false;
-  }
+    date.getUTCFullYear() !== Number(year) ||
+    date.getUTCMonth() + 1 !== Number(month) ||
+    date.getUTCDate() !== Number(day)
+  ) return false;
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return date < today;
+  return value < today;
 }
 
 export function isGuid(value: string | null | undefined): value is string {

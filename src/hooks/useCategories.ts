@@ -3,6 +3,8 @@ import { fetchCategories } from "@/api/category.api";
 import { fetchSubCategoriesByCategory } from "@/api/subCategory.api";
 import type { Category } from "@/types/menu.types";
 
+const DATA_REFRESH_INTERVAL_MS = 15_000;
+
 interface UseCategoriesResult {
   categories: Category[];
   isLoading: boolean;
@@ -29,17 +31,30 @@ export function useCategories(branchId: string | null, companyId: string | null)
     }
 
     let cancelled = false;
+    let hasLoaded = false;
+    let refreshing = false;
     const cacheKey = `${companyId || ""}:${branchId}`;
+    const cached = categoriesCache.get(cacheKey);
+    if (cached) {
+      setCategories(cached);
+      setIsLoading(false);
+      hasLoaded = true;
+    }
 
-    async function load() {
-      setIsLoading(true);
-      setError(null);
+    async function load(forceRefresh = false) {
+      if (refreshing) return;
+      refreshing = true;
+      if (!hasLoaded) {
+        setIsLoading(true);
+        setError(null);
+      }
       try {
-        const cached = categoriesCache.get(cacheKey);
-        if (cached) {
+        const existingCache = !forceRefresh && categoriesCache.get(cacheKey);
+        if (existingCache) {
           if (!cancelled) {
-            setCategories(cached);
+            setCategories(existingCache);
             setIsLoading(false);
+            hasLoaded = true;
           }
           return;
         }
@@ -61,19 +76,35 @@ export function useCategories(branchId: string | null, companyId: string | null)
 
         const withSubs = await request;
 
-        if (!cancelled) setCategories(withSubs);
+        if (!cancelled) {
+          setCategories(withSubs);
+          setError(null);
+          setIsLoading(false);
+          hasLoaded = true;
+        }
       } catch (err) {
         console.error(err);
-        if (!cancelled) setError("Could not load the menu. Please try again.");
+        if (!cancelled && !hasLoaded) setError("Could not load the menu. Please try again.");
       } finally {
         categoriesRequests.delete(cacheKey);
-        if (!cancelled) setIsLoading(false);
+        refreshing = false;
+        if (!cancelled && !hasLoaded) setIsLoading(false);
       }
     }
 
-    load();
+    void load();
+    const refreshIfVisible = () => {
+      if (document.visibilityState === "visible") void load(true);
+    };
+    const intervalId = window.setInterval(refreshIfVisible, DATA_REFRESH_INTERVAL_MS);
+    window.addEventListener("focus", refreshIfVisible);
+    document.addEventListener("visibilitychange", refreshIfVisible);
+
     return () => {
       cancelled = true;
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", refreshIfVisible);
+      document.removeEventListener("visibilitychange", refreshIfVisible);
     };
   }, [branchId, companyId]);
 

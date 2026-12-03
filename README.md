@@ -102,7 +102,7 @@ collection (method, path, and payload shape).
 | `/MenuItem/GetMenuItem` | POST | Body: `{ subcategoryId, branchId, dayOfWeek, time }`. Returns that subcategory's items. `dayOfWeek` is a **number** (0=Sunday…6=Saturday) when used. |
 | `/Cart/addcart` | POST | Body: `{ companyId, branchId, menuItemId, quantity }`, matching the collection exactly. |
 | `/Cart/removeitem` | DELETE | Body: `{ cartId, cartItemId }`. |
-| `/Cart/updatequantity` | POST | Body: `{ cartId, cartItemId, quantity }`. (Fixed — this app previously called it as `PUT`.) |
+| `/Cart/updatequantity` | PUT | Body: `{ cartId, cartItemId, quantity }`. |
 | `/Cart/getcartitems/{cartId}` | GET | Re-hydrates the cart on page load. |
 | `/Cart/order` | POST | Body: `{ cartId, firstName, lastName, CountryCode, mobile, dob, guestCount }`. (Fixed — this app previously posted to `/Order/order`.) |
 | `/Order/getOrderConfirmationID` | GET | Query: `?orderId=...`. Returns `{ order, items }` directly (not wrapped in the usual envelope). |

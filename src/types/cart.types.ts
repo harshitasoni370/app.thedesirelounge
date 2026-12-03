@@ -27,8 +27,10 @@ export interface CheckoutInfo {
   name?: string;
   countryCode: string;
   phone: string;
+  email?: string;
   people?: string;
   table: string;
+  reservationDateTime?: string;
   otpVerified?: boolean;
   orderType: "dine-in";
   payment: "cod";

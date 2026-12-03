@@ -8,11 +8,12 @@ import staticImage from "@/assets/images/staticimage.jpg";
 import { getImageUrl } from "@/utils/imageUrl";
 
 export function ProductCartAction({ product }: { product: MenuItem }) {
-  const { addToCart } = useCart();
+  const { addToCart, items, setQty } = useCart();
   const { showToast } = useToast();
   const [sizePickerOpen, setSizePickerOpen] = useState(false);
   const [portionQuantity, setPortionQuantity] = useState(1);
   const dialogRef = useRef<HTMLElement | null>(null);
+  const productCartItems = items.filter((item) => (item.menuItemId || item.id) === product.id);
   const sizeOptions = [
     ...(product.halfPrice != null && product.halfPrice > 0
       ? [{ label: "Half" as const, price: product.halfPrice }]
@@ -21,20 +22,30 @@ export function ProductCartAction({ product }: { product: MenuItem }) {
       ? [{ label: "Full" as const, price: product.fullPrice }]
       : []),
   ];
+  const cartItemForSize = (variant: "Half" | "Full") =>
+    productCartItems.find((item) => item.variant === variant);
+  const plainCartItem = productCartItems.find((item) => !item.variant);
+  const variantCartItems = productCartItems.filter((item) => item.variant);
 
   const handleAdd = () => {
     addToCart(product);
     showToast(`${product.name} added to cart`);
   };
 
+  const openSizePicker = () => {
+    setPortionQuantity(1);
+    setSizePickerOpen(true);
+  };
+
   const handleAddSize = (variant: "Half" | "Full", price: number) => {
-    addToCart({
+    const sizedProduct: MenuItem = {
       ...product,
       id: `${product.id}::${variant.toLowerCase()}`,
       menuItemId: product.id,
       variant,
       price,
-    }, portionQuantity);
+    };
+    addToCart(sizedProduct, portionQuantity);
     showToast(`${portionQuantity} ${variant} portion${portionQuantity === 1 ? "" : "s"} of ${product.name} added to cart`);
     setSizePickerOpen(false);
     setPortionQuantity(1);
@@ -64,27 +75,96 @@ export function ProductCartAction({ product }: { product: MenuItem }) {
 
   return (
     <>
-      <button
-        type="button"
-        className="menu-card__add"
-        onClick={sizeOptions.length > 0 ? () => {
-          setPortionQuantity(1);
-          setSizePickerOpen(true);
-        } : handleAdd}
-      >
-        + Add to Cart
-      </button>
+      <div className="menu-card__actions">
+        {(sizeOptions.length === 0 ? !plainCartItem : variantCartItems.length === 0) && (
+          <button
+            type="button"
+            className="menu-card__add"
+            onClick={sizeOptions.length > 0 ? openSizePicker : handleAdd}
+          >
+            + Add to Cart
+          </button>
+        )}
+        {sizeOptions.length === 0 && plainCartItem && (
+          <div className="menu-card__quantity-control" aria-label={`${product.name} quantity`}>
+            <button
+              type="button"
+              aria-label={`Decrease ${product.name} quantity`}
+              disabled={!plainCartItem}
+              onClick={() => {
+                if (plainCartItem) setQty(plainCartItem.id, plainCartItem.qty - 1);
+              }}
+            >
+              −
+            </button>
+            <output aria-live="polite">{plainCartItem.qty}</output>
+            <button
+              type="button"
+              aria-label={`Increase ${product.name} quantity`}
+              onClick={() => addToCart(product)}
+            >
+              +
+            </button>
+          </div>
+        )}
+        {sizeOptions.length > 0 && variantCartItems.length > 0 && (
+          <>
+            <output className="menu-card__total-quantity" aria-live="polite">
+              Qty: {variantCartItems.reduce((total, item) => total + item.qty, 0)}
+            </output>
+            <div className="menu-card__variant-quantities">
+              {sizeOptions.map(({ label, price }) => {
+                const item = cartItemForSize(label);
+                if (!item) return null;
+                return (
+                  <div className="menu-card__variant-quantity" key={label}>
+                    <span>{label}</span>
+                    <div className="menu-card__quantity-control" aria-label={`${label} portion quantity`}>
+                      <button
+                        type="button"
+                        aria-label={`Decrease ${label} quantity`}
+                        onClick={() => setQty(item.id, item.qty - 1)}
+                      >
+                        −
+                      </button>
+                      <output aria-live="polite">{item.qty}</output>
+                      <button
+                        type="button"
+                        aria-label={`Increase ${label} quantity`}
+                        onClick={() => addToCart({
+                          ...product,
+                          id: `${product.id}::${label.toLowerCase()}`,
+                          menuItemId: product.id,
+                          variant: label,
+                          price,
+                        })}
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              className="menu-card__quantity-add"
+              aria-label={`Add another portion of ${product.name}`}
+              onClick={openSizePicker}
+            >
+              +
+            </button>
+          </>
+        )}
+      </div>
       {sizePickerOpen && (
-        <div
-          className="size-picker"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setSizePickerOpen(false);
-          }}
-        >
-          {createPortal(
-            <div className="size-picker__backdrop" aria-hidden="true" />,
-            document.body
-          )}
+        createPortal(
+          <div
+            className="size-picker"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setSizePickerOpen(false);
+            }}
+          >
             <section
               ref={dialogRef}
               className="size-picker__dialog"
@@ -124,22 +204,25 @@ export function ProductCartAction({ product }: { product: MenuItem }) {
                   </button>
                 </div>
               </div>
-            <div className="size-picker__options">
-              {sizeOptions.map((option) => (
-                <button
-                  type="button"
-                  className="size-picker__option"
-                  key={option.label}
-                  onClick={() => handleAddSize(option.label, option.price)}
-                >
-                  <span>{option.label}</span>
-                  <strong>{formatAED(option.price)}</strong>
-                </button>
-              ))}
-            </div>
-          </section>
-        </div>
+              <div className="size-picker__options">
+                {sizeOptions.map((option) => (
+                  <button
+                    type="button"
+                    className="size-picker__option"
+                    key={option.label}
+                    onClick={() => handleAddSize(option.label, option.price)}
+                  >
+                    <span>{option.label}</span>
+                    <strong>{formatAED(option.price)}</strong>
+                  </button>
+                ))}
+              </div>
+            </section>
+          </div>,
+          document.body
+        )
       )}
+
     </>
   );
 }

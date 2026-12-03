@@ -2,6 +2,7 @@ import { NavIcon } from "@/components/ui/Icon";
 import type { TableOption } from "@/api/table.api";
 import type { CountryCode } from "libphonenumber-js/max";
 import { CountryCodeSelect } from "@/components/checkout/CountryCodeSelect";
+import { addDaysToDateString } from "@/utils/format";
 
 interface Props {
   name: string;
@@ -22,6 +23,9 @@ interface Props {
   tablesLoading: boolean;
   onTableChange: (id: string) => void;
   reservationDate: string;
+  today: string;
+  reservationDateMin: string;
+  reservationDateMax: string;
   onReservationDateChange: (v: string) => void;
   reservationTime: string;
   onReservationTimeChange: (v: string) => void;
@@ -51,6 +55,9 @@ export function NewGuestFields({
   tablesLoading,
   onTableChange,
   reservationDate,
+  today,
+  reservationDateMin,
+  reservationDateMax,
   onReservationDateChange,
   reservationTime,
   onReservationTimeChange,
@@ -60,11 +67,7 @@ export function NewGuestFields({
   isLiveSportsReservation,
   tableRequired,
 }: Props) {
-  const formatDate = (date: Date) =>
-    `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-  const today = formatDate(new Date());
-  const latestDob = new Date();
-  latestDob.setDate(latestDob.getDate() - 1);
+  const latestDob = addDaysToDateString(today, -1);
 
   return (
     <div className="checkout-fields checkout-fields--grid">
@@ -126,7 +129,7 @@ export function NewGuestFields({
             className="form-input"
             type="date"
             autoComplete="bday"
-            max={formatDate(latestDob)}
+            max={latestDob}
             value={dob}
             onChange={(e) => onDobChange(e.target.value)}
           />
@@ -189,7 +192,8 @@ export function NewGuestFields({
             id="input-order-date"
             className="form-input"
             type="date"
-            min={today}
+            min={reservationDateMin || today}
+            max={reservationDateMax || undefined}
             value={reservationDate}
             onChange={(e) => onReservationDateChange(e.target.value)}
             required
@@ -230,37 +234,35 @@ export function NewGuestFields({
         </div>
       )}
 
-      {!isLiveSportsReservation && (
-        <div className="form-group">
-          <label className="form-label" htmlFor="input-table">
-            Table Number
-          </label>
-          <div className="field-input">
-            <span className="field-input__icon" aria-hidden="true">
-              <NavIcon name="table" />
-            </span>
-            <select
-              id="input-table"
-              className="form-select"
-              value={tableId}
-              onChange={(e) => onTableChange(e.target.value)}
-              required={tableRequired}
-              disabled={tablesLoading}
-            >
-              <option value="">{tablesLoading ? "Loading tables…" : "Select a table"}</option>
-              {tableId && !tables.some((option) => option.id === tableId) && (
-                <option value={tableId}>{table || "Current table"}</option>
-              )}
-              {tables.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.name}{option.code ? ` (${option.code})` : ""}
-                </option>
-              ))}
-            </select>
-          </div>
-          <p className="form-help">{table || "Choose your table number to continue."}</p>
+      <div className="form-group">
+        <label className="form-label" htmlFor="input-table">
+          Table Number
+        </label>
+        <div className="field-input">
+          <span className="field-input__icon" aria-hidden="true">
+            <NavIcon name="table" />
+          </span>
+          <select
+            id="input-table"
+            className="form-select"
+            value={tableId}
+            onChange={(e) => onTableChange(e.target.value)}
+            required={tableRequired}
+            disabled={tablesLoading}
+          >
+            <option value="">{tablesLoading ? "Loading tables…" : "Select a table"}</option>
+            {tableId && !tables.some((option) => option.id === tableId) && (
+              <option value={tableId}>{table || "Current table"}</option>
+            )}
+            {tables.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.name}{option.code ? ` (${option.code})` : ""}
+              </option>
+            ))}
+          </select>
         </div>
-      )}
+        <p className="form-help">{table || "Choose your table number to continue."}</p>
+      </div>
     </div>
   );
 }

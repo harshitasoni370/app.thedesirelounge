@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { getCustomerByMobile } from "@/api/customer.api";
 import { getCustomerOrders, type CustomerOrder } from "@/api/order.api";
 import { Header } from "@/components/layout/Header";
+import { MenuBack } from "@/components/layout/MenuBack";
 import { Loader } from "@/components/ui/StatusStates";
 import { useSession } from "@/context/SessionContext";
 import { useAppSelector } from "@/store/hooks";
@@ -144,12 +145,22 @@ export function OrdersPage() {
     };
   }, [all, companyId, countryCode, customerId, deviceStatus, mobile, refreshKey]);
 
-  const localOrder = storedOrder && !all ? toCustomerOrder(storedOrder) : null;
-  const displayedOrders = orders.length > 0 ? orders : localOrder ? [localOrder] : [];
+  const localOrder =
+    storedOrder && matchesReturningCustomer(storedOrder, returningCustomer)
+      ? toCustomerOrder(storedOrder)
+      : null;
+  const hasLocalOrderFromServer = Boolean(
+    localOrder && orders.some((order) => order.orderId === localOrder.orderId)
+  );
+  const displayedOrders =
+    localOrder && !hasLocalOrderFromServer
+      ? [localOrder, ...orders]
+      : orders;
 
   return (
     <main className="page">
       <Header />
+      <MenuBack to={`/categories${location.search}`} label="Back" />
       <div className="confirm confirm--bg orders-page">
         <header className="orders-page__header">
           <p className="orders-page__eyebrow">{all ? "Order History" : "Order Updates"}</p>
@@ -159,14 +170,19 @@ export function OrdersPage() {
               ? "View your previous and current orders."
               : "Your order details and preparation timing will appear here."}
           </p>
-          <button
-            type="button"
-            className="btn btn-outline orders-page__refresh"
-            onClick={() => setRefreshKey((value) => value + 1)}
-            disabled={loading}
-          >
-            Refresh orders
-          </button>
+          <div className="orders-page__actions">
+            <Link to={`/categories${location.search}`} className="btn btn-primary orders-page__menu">
+              Explore Menu
+            </Link>
+            <button
+              type="button"
+              className="btn btn-outline orders-page__refresh"
+              onClick={() => setRefreshKey((value) => value + 1)}
+              disabled={loading}
+            >
+              Refresh orders
+            </button>
+          </div>
           {/* <Link to="/payments" className="btn btn-outline orders-page__refresh">My payments</Link> */}
         </header>
 
@@ -183,9 +199,9 @@ export function OrdersPage() {
 
         {displayedOrders.length > 0 && (
           <>
-            {!all && orders.length === 0 && (
+            {loading && localOrder && !hasLocalOrderFromServer && (
               <p className="orders-page__sync" role="status">
-                Showing your order while the latest details sync.
+                Showing your latest order while your order history syncs.
               </p>
             )}
             <div className="customer-orders">
@@ -380,6 +396,27 @@ function toCustomerOrder(order: PlacedOrder): CustomerOrder {
     })),
     isLocalOrder: true,
   };
+}
+
+function matchesReturningCustomer(
+  order: PlacedOrder,
+  returningCustomer: ReturnType<typeof selectReturningCustomer>
+): boolean {
+  if (!returningCustomer) return true;
+  if (order.customerId && returningCustomer.customerId) {
+    return order.customerId === returningCustomer.customerId;
+  }
+
+  const orderMobile = order.customer.phone.replace(/\D/g, "");
+  const customerMobile = returningCustomer.mobile?.replace(/\D/g, "") || "";
+  const orderCountryCode = order.customer.countryCode.replace(/\D/g, "");
+  const customerCountryCode = returningCustomer.countryCode?.replace(/\D/g, "") || "";
+  return Boolean(
+    orderMobile &&
+      customerMobile &&
+      orderMobile === customerMobile &&
+      (!orderCountryCode || !customerCountryCode || orderCountryCode === customerCountryCode)
+  );
 }
 
 function parseOrderDate(value: string | null): number | null {

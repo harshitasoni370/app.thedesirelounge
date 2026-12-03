@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Header } from "@/components/layout/Header";
+import { BackLink } from "@/components/layout/MenuBack";
 import { fetchTables, type TableOption } from "@/api/table.api";
 import { fetchWaiterTypes, type WaiterRequestType } from "@/api/waiter.api";
 import { DEFAULT_RESERVATION_MODULE_ID } from "@/config/urls";
@@ -207,9 +208,12 @@ export function CallWaiterPage() {
       <Header />
 
       <section className="call-waiter-content">
-        <Link to={{ pathname: "/categories", search: location.search }} className="call-waiter-back">
-          <span aria-hidden="true">‹</span> Back to menu
-        </Link>
+        <BackLink
+          to={`/categories${location.search}`}
+          className="call-waiter-back"
+        >
+          <span aria-hidden="true">‹</span> Back
+        </BackLink>
         <header className="call-waiter-intro">
           <p className="checkout__eyebrow">Assistance</p>
           <h1 className="checkout__title">Call Waiter</h1>
@@ -223,7 +227,7 @@ export function CallWaiterPage() {
             <label className="form-label" htmlFor="waiter-table-number">Table Number</label>
             <select
               id="waiter-table-number"
-              className="form-input"
+              className="form-select"
               value={selectedTableId}
               onChange={(event) => {
                 setSelectedTableId(event.target.value);

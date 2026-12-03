@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { Header } from "@/components/layout/Header";
+import { MenuBack } from "@/components/layout/MenuBack";
 import { Stepper } from "@/components/checkout/Stepper";
 import { GuestTypeToggle } from "@/components/checkout/GuestTypeToggle";
 import { NewGuestFields } from "@/components/checkout/NewGuestFields";
@@ -10,13 +11,17 @@ import { NavIcon } from "@/components/ui/Icon";
 import { useCart } from "@/context/CartContext";
 import { useSession } from "@/context/SessionContext";
 import { useToast } from "@/context/ToastContext";
-import { generateOrderId } from "@/utils/format";
-import { writeLocal } from "@/utils/storage";
+import {
+  formatDateTimeInZone,
+  generateOrderId,
+  getDateTimeInZone,
+} from "@/utils/format";
+import { readLocal, readSession, removeSession, writeLocal, writeSession } from "@/utils/storage";
 import { playOrderNotificationSound, unlockOrderNotificationSound } from "@/utils/orderNotificationSound";
-import { placeOrder as placeOrderApi } from "@/api/order.api";
+import { getOrderErrorMessage, placeOrder as placeOrderApi } from "@/api/order.api";
 import { createReservation } from "@/api/reservation.api";
 import { fetchTables, type TableOption } from "@/api/table.api";
-import { getCustomerByMobile } from "@/api/customer.api";
+import { getCustomerByMobile, getCustomerLookupErrorMessage } from "@/api/customer.api";
 import {
   getReservationDetails,
   getLiveSportsDetails,
@@ -29,7 +34,10 @@ import {
 import { useCheckoutParams } from "@/hooks/useCheckoutParams";
 import { useReturningGuestSync } from "@/hooks/useReturningGuestSync";
 import { getCountryCallingCode, type CountryCode } from "libphonenumber-js/max";
-import { getCountryForCallingCode } from "@/utils/countryCallingCodes";
+import {
+  getCountryForCallingCode,
+  getTimeZoneForCountry,
+} from "@/utils/countryCallingCodes";
 import type { CheckoutInfo, GuestType, PlacedOrder } from "@/types/cart.types";
 import type { ReservationApiRecord } from "@/types/api.types";
 import {
@@ -37,25 +45,53 @@ import {
   buildOrderWhatsAppMessage,
   buildReservationWhatsAppMessage,
 } from "@/utils/whatsapp";
-import { DEFAULT_COUNTRY_CODE } from "@/config/urls";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { checkDevice, selectReturningCustomer, selectDeviceId, selectCheckDeviceStatus } from "@/store/slices/qrContextSlice";
 
 const ORDER_KEY = "ff_last_order_v1";
 const RESERVATION_KEY = "ff_last_reservation_v1";
+const CHECKOUT_DRAFT_KEY = "ff_checkout_draft_v1";
+
+interface CheckoutDraft {
+  guestType?: GuestType;
+  name?: string;
+  countryCode?: string;
+  phone?: string;
+  people?: string;
+  table?: string;
+  selectedTableId?: string;
+  dob?: string;
+  email?: string;
+  reservationDate?: string;
+  reservationTime?: string;
+  specialRequest?: string;
+  momentName?: string;
+  phoneReturn?: string;
+  tableReturn?: string;
+}
 
 export function CheckoutPage() {
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
 
-  const { items, count, total, cartId, clearCart, rebuildServerCart } = useCart();
+  const { items, isCartReady, count, total, cartId, clearCart, rebuildServerCart, syncServerCart } = useCart();
   const { session, websiteConfig, setTableNumber, deviceId: ctxDeviceId } = useSession();
   const { showToast } = useToast();
+  const checkoutDraftKey = `${CHECKOUT_DRAFT_KEY}:${window.location.pathname}${window.location.search}`;
+  const [checkoutDraft] = useState<CheckoutDraft | null>(() =>
+    readSession<CheckoutDraft | null>(checkoutDraftKey, null)
+  );
 
   const returningFromDevice = useAppSelector(selectReturningCustomer);
   const deviceStatus = useAppSelector(selectCheckDeviceStatus);
   const storeDeviceId = useAppSelector(selectDeviceId);
   const deviceId = storeDeviceId || ctxDeviceId || "";
+  const [previousOrder] = useState<PlacedOrder | null>(() =>
+    readLocal<PlacedOrder | null>(ORDER_KEY, null)
+  );
+  const returningMobile = returningFromDevice?.mobile || previousOrder?.customer.phone || "";
+  const returningCountryCode =
+    returningFromDevice?.countryCode || previousOrder?.customer.countryCode || "";
 
   // checkDevice only auto-runs once per session (see SessionContext) and
   // its "isReturning" result gets cached in Redux. A "new" guest who just
@@ -79,6 +115,24 @@ export function CheckoutPage() {
 
   const initialGuestType: GuestType =
     isReturningGuestFromUrl || Boolean(returningFromDevice) ? "returning" : "new";
+  const initialCheckoutGuestType =
+    isReturningGuestFromUrl || Boolean(returningFromDevice)
+      ? "returning"
+      : checkoutDraft?.guestType || initialGuestType;
+  const hasReturningGuestProfile =
+    initialCheckoutGuestType === "returning" || Boolean(returningFromDevice);
+  const explicitCountryCode = p.readParam("countryCode", "CountryCode");
+  const initialCountryCode =
+    explicitCountryCode ||
+    (hasReturningGuestProfile && returningCountryCode) ||
+    checkoutDraft?.countryCode ||
+    p.urlCountryCode;
+  const initialPhoneReturn =
+    p.urlPhone ||
+    (returningFromDevice?.mobile) ||
+    (hasReturningGuestProfile && returningMobile) ||
+    checkoutDraft?.phoneReturn ||
+    returningMobile;
 
   // Reservation deep link explicitly marked this guest as returning →
   // on submit we must fire BOTH the reservation API and (if the cart still
@@ -90,31 +144,100 @@ export function CheckoutPage() {
    * Reservation: tabs hidden, New Guest form shown directly but
    * returning-customer fields pre-filled.
    */
-  const [guestType, setGuestType] = useState<GuestType>(initialGuestType);
+  const [guestType, setGuestType] = useState<GuestType>(initialCheckoutGuestType);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const [orderError, setOrderError] = useState<string | null>(null);
 
-  const [name, setName] = useState(p.urlName || (returningFromDevice?.guestName ?? ""));
-  const [countryCode, setCountryCode] = useState(p.urlCountryCode);
-  const [country, setCountry] = useState<CountryCode>(() => getCountryForCallingCode(p.urlCountryCode));
-  const hasCountryCodeOverride = Boolean(
-    p.readParam("countryCode", "CountryCode") || returningFromDevice?.countryCode
-  );
-  const [phone, setPhone] = useState(p.urlPhone || (returningFromDevice?.mobile ?? ""));
-  const [people, setPeople] = useState(p.urlPeople);
-  const [table, setTable] = useState(p.urlTable || session.tableNumber || "");
-  const [selectedTableId, setSelectedTableId] = useState(session.tableId || p.readParam("tableId") || "");
+  const [name, setName] = useState(checkoutDraft?.name ?? p.urlName ?? (returningFromDevice?.guestName ?? ""));
+  const [countryCode, setCountryCode] = useState(initialCountryCode);
+  const [country, setCountry] = useState<CountryCode>(() => getCountryForCallingCode(initialCountryCode));
+  const hasCountryCodeOverride = Boolean(explicitCountryCode);
+  const [phone, setPhone] = useState(checkoutDraft?.phone ?? p.urlPhone ?? (returningFromDevice?.mobile ?? ""));
+  const [people, setPeople] = useState(checkoutDraft?.people ?? p.urlPeople);
+  const [table, setTable] = useState(checkoutDraft?.table ?? p.urlTable ?? session.tableNumber ?? "");
+  const [selectedTableId, setSelectedTableId] = useState(checkoutDraft?.selectedTableId ?? session.tableId ?? p.readParam("tableId") ?? "");
   const [tables, setTables] = useState<TableOption[]>([]);
   const [tablesLoading, setTablesLoading] = useState(false);
-  const [dob, setDob] = useState(p.urlDob || normalizeDob(returningFromDevice?.dateOfBirth ?? null));
-  const [email, setEmail] = useState(p.urlEmail);
-  const initialDateTime = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString();
-  const [reservationDate, setReservationDate] = useState(p.urlReservationDate || initialDateTime.slice(0, 10));
-  const [reservationTime, setReservationTime] = useState(initialDateTime.slice(11, 16));
-  const [specialRequest, setSpecialRequest] = useState(p.urlSpecialRequest);
-  const [momentName, setMomentName] = useState(p.urlMomentName);
+  const [dob, setDob] = useState(checkoutDraft?.dob ?? p.urlDob ?? normalizeDob(returningFromDevice?.dateOfBirth ?? null));
+  const [email, setEmail] = useState(checkoutDraft?.email ?? p.urlEmail);
+  const websiteCountry = websiteConfig?.countryCode
+    ? getCountryForCallingCode(websiteConfig.countryCode)
+    : undefined;
+  const selectedTimeZone =
+    country === websiteCountry && websiteConfig?.timezone
+      ? websiteConfig.timezone
+      : getTimeZoneForCountry(country) || websiteConfig?.timezone || undefined;
+  const initialDateTime = getDateTimeInZone(selectedTimeZone);
+  const today = initialDateTime.date;
+  const reservationDateMin =
+    p.isLiveSportsReservation && p.urlReservationDate > today ? p.urlReservationDate : today;
+  const reservationDateMax = p.isLiveSportsReservation
+    ? p.urlReservationEndDate || p.urlReservationDate
+    : "";
+  const initialReservationDate =
+    p.urlReservationDate >= reservationDateMin &&
+    (!reservationDateMax || p.urlReservationDate <= reservationDateMax)
+      ? p.urlReservationDate
+      : reservationDateMin;
+  const draftDateIsValid = Boolean(
+    checkoutDraft?.reservationDate &&
+      checkoutDraft.reservationDate >= reservationDateMin &&
+      (!reservationDateMax || checkoutDraft.reservationDate <= reservationDateMax)
+  );
+  const [reservationDate, setReservationDate] = useState(
+    draftDateIsValid ? checkoutDraft!.reservationDate! : initialReservationDate
+  );
+  const [reservationTime, setReservationTime] = useState(checkoutDraft?.reservationTime ?? initialDateTime.time);
+  const [hasEditedReservationDate, setHasEditedReservationDate] = useState(draftDateIsValid);
+  const [hasEditedReservationTime, setHasEditedReservationTime] = useState(Boolean(checkoutDraft?.reservationTime));
+  const [specialRequest, setSpecialRequest] = useState(checkoutDraft?.specialRequest ?? p.urlSpecialRequest);
+  const [momentName, setMomentName] = useState(checkoutDraft?.momentName ?? p.urlMomentName);
 
   // Returning-guest fields (normal Order flow)
-  const [phoneReturn, setPhoneReturn] = useState(p.urlPhone || (returningFromDevice?.mobile ?? ""));
-  const [tableReturn, setTableReturn] = useState(p.urlTable || session.tableNumber || "");
+  const [phoneReturn, setPhoneReturn] = useState(initialPhoneReturn);
+  const [tableReturn, setTableReturn] = useState(checkoutDraft?.tableReturn ?? p.urlTable ?? session.tableNumber ?? "");
+
+  const handleReservationDateChange = (value: string) => {
+    setHasEditedReservationDate(true);
+    setReservationDate(value);
+  };
+  const handleReservationTimeChange = (value: string) => {
+    setHasEditedReservationTime(true);
+    setReservationTime(value);
+  };
+
+  useEffect(() => {
+    const currentDateTime = getDateTimeInZone(selectedTimeZone);
+    if (!p.isLiveSportsReservation && !hasEditedReservationDate) {
+      setReservationDate(
+        p.urlReservationDate && p.urlReservationDate >= currentDateTime.date
+          ? p.urlReservationDate
+          : currentDateTime.date
+      );
+    }
+    if (!hasEditedReservationTime) setReservationTime(currentDateTime.time);
+  }, [
+    selectedTimeZone,
+    hasEditedReservationDate,
+    hasEditedReservationTime,
+    p.isLiveSportsReservation,
+  ]);
+
+  useEffect(() => {
+    if (!p.isLiveSportsReservation) return;
+    setReservationDate(
+      p.urlReservationDate >= reservationDateMin &&
+        (!reservationDateMax || p.urlReservationDate <= reservationDateMax)
+        ? p.urlReservationDate
+        : reservationDateMin
+    );
+  }, [
+    p.isLiveSportsReservation,
+    p.urlReservationDate,
+    reservationDateMin,
+    reservationDateMax,
+  ]);
 
   useEffect(() => {
     if (!session.branchId) {
@@ -162,15 +285,23 @@ export function CheckoutPage() {
     setTableReturn(selected?.name || "");
   };
 
-  const { isLookingUpGuest, setIsLookingUpGuest, returningCustomer, lookedUpMobile } = useReturningGuestSync(
+  const {
+    isLookingUpGuest,
+    setIsLookingUpGuest,
+    returningCustomer,
+    lookedUpPhone,
+    lookupError,
+    setLookupError,
+  } = useReturningGuestSync(
     returningFromDevice,
     session,
+    p.reservationCompanyId,
     guestType,
     countryCode,
     country,
     phoneReturn,
     deviceStatus,
-    Boolean(p.readParam("countryCode", "CountryCode")),
+    Boolean(explicitCountryCode),
     {
       setName,
       setCountryCode,
@@ -185,11 +316,13 @@ export function CheckoutPage() {
   );
   useEffect(() => {
     const configuredCountryCode = websiteConfig?.countryCode;
-    if (!configuredCountryCode || hasCountryCodeOverride) return;
-    setCountryCode((current) =>
-      current === DEFAULT_COUNTRY_CODE ? configuredCountryCode : current
-    );
-  }, [hasCountryCodeOverride, websiteConfig?.countryCode]);
+    if (
+      !configuredCountryCode ||
+      hasCountryCodeOverride ||
+      (returningCountryCode && (guestType === "returning" || initialGuestType === "returning"))
+    ) return;
+    setCountryCode(configuredCountryCode);
+  }, [guestType, hasCountryCodeOverride, initialGuestType, returningCountryCode, websiteConfig?.countryCode]);
   useEffect(() => {
     if (`+${getCountryCallingCode(country)}` !== countryCode) {
       setCountry(getCountryForCallingCode(countryCode, country));
@@ -200,6 +333,15 @@ export function CheckoutPage() {
     setCountry(nextCountry);
     setCountryCode(`+${getCountryCallingCode(nextCountry)}`);
   };
+  const handleGuestTypeChange = (nextGuestType: GuestType) => {
+    setGuestType(nextGuestType);
+    if (nextGuestType !== "returning") return;
+    if (returningMobile) setPhoneReturn(returningMobile);
+    if (returningCountryCode && !hasCountryCodeOverride) {
+      setCountryCode(returningCountryCode);
+      setCountry(getCountryForCallingCode(returningCountryCode));
+    }
+  };
   useEffect(() => {
     if (returningFromDevice) {
       setGuestType("returning");
@@ -207,17 +349,56 @@ export function CheckoutPage() {
   }, [returningFromDevice]);
 
   useEffect(() => {
+    writeSession(checkoutDraftKey, {
+      guestType,
+      name,
+      countryCode,
+      phone,
+      people,
+      table,
+      selectedTableId,
+      dob,
+      email,
+      reservationDate,
+      reservationTime,
+      specialRequest,
+      momentName,
+      phoneReturn,
+      tableReturn,
+    } satisfies CheckoutDraft);
+  }, [
+    checkoutDraftKey,
+    countryCode,
+    dob,
+    email,
+    guestType,
+    momentName,
+    name,
+    people,
+    phone,
+    phoneReturn,
+    reservationDate,
+    reservationTime,
+    selectedTableId,
+    specialRequest,
+    table,
+    tableReturn,
+  ]);
+
+  useEffect(() => {
+    if (!isCartReady) return;
     if (items.length === 0 && !p.isReservationCheckout && !p.hasDirectCart) {
       showToast("Add something delicious first");
       navigate("/categories");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.hasDirectCart, p.isReservationCheckout]);
+  }, [isCartReady, items.length, p.hasDirectCart, p.isReservationCheckout]);
 
   const saveReservationConfirmation = (
     record: ReservationApiRecord | null,
     checkout: CheckoutInfo,
-    title: string
+    title: string,
+    extraDetails: Record<string, unknown>
   ) => {
     writeLocal(ORDER_KEY, null);
 
@@ -231,17 +412,22 @@ export function CheckoutPage() {
       reservationTitle: title,
       reservationCategory: p.urlReservationCategory || "RESERVATION",
       returnTo: p.reservationReturnTo,
-      reservationDateTime: `${reservationDate}T${reservationTime}:00+04:00`,
+      reservationDateTime: formatDateTimeInZone(reservationDate, reservationTime, selectedTimeZone),
       guestName: checkout.name || "Guest",
       countryCode: checkout.countryCode,
       mobile: checkout.phone,
+      email: email.trim(),
+      guestCount: Number(checkout.people) || 1,
+      specialRequest: specialRequest.trim(),
+      extraDetails,
       deviceId,
     });
   };
 
-  const placeOrder = async (checkout: CheckoutInfo) => {
-    const defaultedDate = reservationDate || new Date().toISOString().split("T")[0];
-    const defaultedTime = reservationTime || new Date().toTimeString().slice(0, 5);
+  const submitCheckout = async (checkout: CheckoutInfo, resolvedCustomerId?: string | null) => {
+    const currentDateTime = getDateTimeInZone(selectedTimeZone);
+    const defaultedDate = reservationDate || currentDateTime.date;
+    const defaultedTime = reservationTime || currentDateTime.time;
 
     // Combined submit: reservation deep link said isReturning=true AND the
     // guest still has items in their cart → both APIs fire in this one
@@ -249,6 +435,11 @@ export function CheckoutPage() {
     const isCombinedSubmit = isReturningFromReservation && items.length > 0 && Boolean(cartId);
 
     if (p.isReservationCheckout) {
+      if (!p.reservationCompanyId || !p.reservationBranchId) {
+        showToast("Session not ready yet — please wait a moment and try again");
+        return;
+      }
+
       if (p.isOfferReservation && (!p.urlOfferId || !p.urlOfferName)) {
         showToast("The selected offer is no longer available");
         navigate("/offers");
@@ -272,7 +463,7 @@ export function CheckoutPage() {
             email,
             dateOfBirth: checkout.dob || "",
             guestCount: Number(checkout.people) || 1,
-            reservationDateTime: `${defaultedDate}T${defaultedTime}:00+04:00`,
+            reservationDateTime: formatDateTimeInZone(defaultedDate, defaultedTime, selectedTimeZone),
             reservationTitle: title,
             ...(isGuid(tableId) ? { tableId } : {}),
             specialRequest,
@@ -283,7 +474,7 @@ export function CheckoutPage() {
           deviceId
         );
 
-        saveReservationConfirmation(reservation, checkout, title);
+        saveReservationConfirmation(reservation, checkout, title, extraDetails);
 
         notifyWhatsApp(
           buildReservationWhatsAppMessage({
@@ -303,6 +494,7 @@ export function CheckoutPage() {
         if (!isCombinedSubmit) {
           refreshDeviceRecognition();
           showToast(`${title} reservation submitted successfully`);
+          removeSession(checkoutDraftKey);
           navigate("/confirm");
           return;
         }
@@ -323,6 +515,7 @@ export function CheckoutPage() {
         // already succeeded above, nothing left to order.
         refreshDeviceRecognition();
         showToast("Reservation submitted successfully");
+        removeSession(checkoutDraftKey);
         navigate("/confirm");
         return;
       }
@@ -331,18 +524,12 @@ export function CheckoutPage() {
       return;
     }
 
-    if (!cartId) {
-      if (p.isReservationCheckout) {
-        showToast("Reservation submitted successfully");
-        navigate("/confirm");
-        return;
-      }
-      showToast("Cart not ready yet — please wait a moment and try again");
-      return;
-    }
-
     const now = new Date();
-    const orderReservationDateTime = `${defaultedDate}T${defaultedTime}:00.000`;
+    const orderReservationDateTime = formatDateTimeInZone(
+      defaultedDate,
+      defaultedTime,
+      selectedTimeZone
+    );
 
     // Standalone order flow clears any stale reservation confirmation.
     // A combined submit must NOT do this — it would wipe out the
@@ -355,11 +542,25 @@ export function CheckoutPage() {
 
     let orderId: string | null = null;
     let orderNo: string | null = null;
+    let orderCartId: string | null = cartId;
 
     try {
+      const syncedCartId = await syncServerCart();
+      if (!syncedCartId) {
+        if (p.isReservationCheckout) {
+          showToast("Reservation submitted successfully");
+          removeSession(checkoutDraftKey);
+          navigate("/confirm");
+        } else {
+          showToast("Cart not ready yet — please wait a moment and try again");
+        }
+        return;
+      }
+      orderCartId = syncedCartId;
+
       const orderPayload = {
         sessionId: p.reservationSessionId || session.sessionId,
-        cartId,
+        cartId: syncedCartId,
         tableId: selectedTableId || p.readParam("tableId") || null,
         firstName: firstName || "Guest",
         lastName: rest.join(" ") || "",
@@ -369,8 +570,8 @@ export function CheckoutPage() {
         dob: checkout.dob,
         guestCount: Number(checkout.people) || 1,
         reservationDateTime: orderReservationDateTime,
-        companyId: session.companyId,
-        branchId: session.branchId,
+        companyId: p.reservationCompanyId,
+        branchId: p.reservationBranchId,
         deviceId,
       };
       let result;
@@ -380,6 +581,7 @@ export function CheckoutPage() {
         if (!(error instanceof Error) || !/cart may be empty or invalid/i.test(error.message)) throw error;
         const rebuiltCartId = await rebuildServerCart();
         if (!rebuiltCartId) throw error;
+        orderCartId = rebuiltCartId;
         result = await placeOrderApi({ ...orderPayload, cartId: rebuiltCartId });
       }
 
@@ -387,13 +589,17 @@ export function CheckoutPage() {
       orderNo = result.orderNo;
     } catch (err) {
       console.error("Could not place order via API", err);
+      const reason = getOrderErrorMessage(err);
+      const errorMessage = isCombinedSubmit
+        ? `Reservation submitted, but the order could not be placed: ${reason}`
+        : reason;
+      setOrderError(errorMessage);
       showToast(
-        isCombinedSubmit
-          ? "Reservation submitted, but the order could not be placed. Please try again."
-          : "Could not place order. Please try again later."
+        errorMessage
       );
       if (isCombinedSubmit) {
         // Reservation already went through — still take them to confirm.
+        removeSession(checkoutDraftKey);
         navigate("/confirm");
       }
       return;
@@ -407,14 +613,20 @@ export function CheckoutPage() {
       payment: checkout.payment,
       orderType: checkout.orderType,
       items: [...items],
-      customer: checkout,
+      customer: {
+        ...checkout,
+        email: email.trim() || undefined,
+        reservationDateTime: formatDateTimeInZone(defaultedDate, defaultedTime, selectedTimeZone),
+      },
       companyId: session.companyId,
       branchId: session.branchId,
       tableNumber: checkout.table,
       orderId,
       orderNo,
-      customerId: returningCustomer?.customerId || returningFromDevice?.customerId || null,
-      cartId,
+      customerId: resolvedCustomerId !== undefined
+        ? resolvedCustomerId
+        : returningCustomer?.customerId || returningFromDevice?.customerId || null,
+      cartId: orderCartId,
     };
 
     writeLocal(ORDER_KEY, order);
@@ -433,6 +645,10 @@ export function CheckoutPage() {
         countryCode: checkout.countryCode,
         table: checkout.table,
         peopleCount: checkout.people,
+        email: email.trim() || undefined,
+        orderDateTime: `${defaultedDate} ${defaultedTime}`,
+        items,
+        total,
       }),
       websiteConfig?.phone,
       websiteConfig?.countryCode
@@ -445,15 +661,39 @@ export function CheckoutPage() {
       showToast("Reservation and order submitted successfully");
     }
 
-    navigate(isCombinedSubmit ? "/confirm" : "/orders?all=false");
+    removeSession(checkoutDraftKey);
+    navigate("/confirm");
+  };
+
+  const placeOrder = async (checkout: CheckoutInfo, resolvedCustomerId?: string | null) => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setOrderError(null);
+    setIsSubmitting(true);
+    try {
+      await submitCheckout(checkout, resolvedCustomerId);
+    } finally {
+      submittingRef.current = false;
+      setIsSubmitting(false);
+    }
   };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (items.length > 0) unlockOrderNotificationSound();
 
+    if (
+      p.isLiveSportsReservation &&
+      reservationDate &&
+      (reservationDate < reservationDateMin ||
+        (reservationDateMax && reservationDate > reservationDateMax))
+    ) {
+      showToast("Choose a reservation date within the fixture dates");
+      return;
+    }
+
     if (guestType === "new") {
-      if (!isValidDob(dob)) {
+      if (!isValidDob(dob, today)) {
         showToast("Enter a valid date of birth before today");
         return;
       }
@@ -473,7 +713,7 @@ export function CheckoutPage() {
         showToast(p.isReservationCheckout ? "Select the reservation date and time" : "Select the order date and time");
         return;
       }
-      if (!p.isLiveSportsReservation && !selectedTableId && !p.readParam("tableId")) {
+      if (!selectedTableId && !p.readParam("tableId") && !session.tableId) {
         showToast("Enter your table number");
         return;
       }
@@ -484,7 +724,7 @@ export function CheckoutPage() {
         countryCode,
         phone,
         people,
-        table: p.isLiveSportsReservation ? "" : table.trim(),
+        table: table.trim(),
         dob: dob || undefined,
         orderType: "dine-in",
         payment: "cod",
@@ -495,11 +735,13 @@ export function CheckoutPage() {
     }
 
     // Use the current form value even when a returning-customer record was preloaded.
-    const resolvedPhone = (phoneReturn || returningCustomer?.mobile || "").replace(/\D/g, "");
+    const resolvedPhone = phoneReturn.replace(/\D/g, "");
     const resolvedCountryCode = countryCode;
 
     if (!isValidPhone(resolvedPhone, resolvedCountryCode, country)) {
-      showToast("Enter a valid mobile number");
+      const message = "Enter a valid mobile number";
+      setLookupError(message);
+      showToast(message);
       return;
     }
 
@@ -508,24 +750,20 @@ export function CheckoutPage() {
       return;
     }
 
-    if (
-      !p.isLiveSportsReservation &&
-      !selectedTableId &&
-      !p.readParam("tableId") &&
-      !session.tableId
-    ) {
+    if (!selectedTableId && !p.readParam("tableId") && !session.tableId) {
       showToast("Enter your table number");
       return;
     }
 
-    if (!session.companyId) {
+    if (!p.reservationCompanyId) {
       showToast("Session not ready yet — please wait a moment and try again");
       return;
     }
 
     if (p.isReservationCheckout) {
-      if (!reservationDate) setReservationDate(new Date().toISOString().split("T")[0]);
-      if (!reservationTime) setReservationTime(new Date().toTimeString().slice(0, 5));
+      const currentDateTime = getDateTimeInZone(selectedTimeZone);
+      if (!reservationDate) setReservationDate(currentDateTime.date);
+      if (!reservationTime) setReservationTime(currentDateTime.time);
       if (!people) setPeople(returningCustomer?.guestCount ? String(returningCustomer.guestCount) : "1");
     }
 
@@ -537,45 +775,45 @@ export function CheckoutPage() {
 
     try {
       const mobile = phoneReturn.replace(/\D/g, "");
+      const lookupKey = `${countryCode}:${mobile}`;
 
       let customer = returningCustomer;
 
-      if (!customer && mobile) {
+      if ((!customer || lookedUpPhone !== lookupKey) && mobile) {
         customer = await getCustomerByMobile({
           countryCode,
           mobile,
-          companyId: session.companyId!,
+          companyId: p.reservationCompanyId,
         });
       }
 
       if (!customer) {
-        showToast("No account found for this number — try 'New Here' instead");
-        return;
-      }
-
-      if (!customer) {
-        showToast("No account found for this number — try 'New Here' instead");
+        const message = "No account found for this number. Check it or choose New Here.";
+        setLookupError(message);
+        showToast(message);
         return;
       }
       await placeOrder({
         guestType: "returning",
         name: `${customer.firstName} ${customer.lastName}`.trim() || "Guest",
-        countryCode: customer.countryCode || countryCode,
-        phone: customer.mobile || phoneReturn,
+        countryCode,
+        phone: phoneReturn.trim(),
         people: p.isReservationCheckout
           ? people || (customer.guestCount ? String(customer.guestCount) : undefined)
           : customer.guestCount
             ? String(customer.guestCount)
             : undefined,
-        table: p.isLiveSportsReservation ? "" : tableReturn.trim(),
+        table: tableReturn.trim(),
         dob: customer.dob ? normalizeDob(customer.dob) : undefined,
         orderType: "dine-in",
         payment: "cod",
         deviceId,
-      });
+      }, customer.customerId || null);
     } catch (err) {
       console.error("Could not look up returning guest", err);
-      showToast("Could not verify your number — please try again");
+      const message = getCustomerLookupErrorMessage(err);
+      setLookupError(message);
+      showToast(message);
     } finally {
       setIsLookingUpGuest(false);
     }
@@ -587,6 +825,10 @@ export function CheckoutPage() {
   return (
     <main className="page">
       <Header />
+      <MenuBack
+        to={p.isReservationCheckout ? p.reservationReturnTo : "/cart"}
+        label="Back"
+      />
 
       <div className="checkout checkout--bg">
         <Stepper active="details" hidden={p.isReservationCheckout} />
@@ -616,7 +858,7 @@ export function CheckoutPage() {
           urlOfferDescription={p.urlOfferDescription}
         />
 
-        <GuestTypeToggle guestType={guestType} onChange={setGuestType} />
+        <GuestTypeToggle guestType={guestType} onChange={handleGuestTypeChange} />
 
         <form className="form-panel form-panel--checkout" onSubmit={handleSubmit} noValidate>
           {guestType === "new" ? (
@@ -639,9 +881,12 @@ export function CheckoutPage() {
               tablesLoading={tablesLoading}
               onTableChange={handleTableChange}
               reservationDate={reservationDate}
-              onReservationDateChange={setReservationDate}
+              today={today}
+              reservationDateMin={reservationDateMin}
+              reservationDateMax={reservationDateMax}
+              onReservationDateChange={handleReservationDateChange}
               reservationTime={reservationTime}
-              onReservationTimeChange={setReservationTime}
+              onReservationTimeChange={handleReservationTimeChange}
               specialRequest={specialRequest}
               onSpecialRequestChange={setSpecialRequest}
               isReservationCheckout={p.isReservationCheckout}
@@ -653,7 +898,15 @@ export function CheckoutPage() {
               country={country}
               onCountryChange={handleCountryChange}
               mobile={phoneReturn}
-              onMobileChange={setPhoneReturn}
+              onMobileChange={(value) => {
+                setPhoneReturn(value);
+                setLookupError(null);
+              }}
+              lookupError={lookupError}
+              onChangeNumber={() => {
+                setPhoneReturn("");
+                setLookupError(null);
+              }}
               table={tableReturn || session.tableNumber || ""}
               tableId={selectedTableId}
               tables={tables}
@@ -662,14 +915,20 @@ export function CheckoutPage() {
               isLiveSportsReservation={p.isLiveSportsReservation}
               isReservationCheckout={p.isReservationCheckout}
               reservationDate={reservationDate}
+              today={today}
+              reservationDateMin={reservationDateMin}
+              reservationDateMax={reservationDateMax}
               reservationTime={reservationTime}
-              onReservationDateChange={setReservationDate}
-              onReservationTimeChange={setReservationTime}
+              onReservationDateChange={handleReservationDateChange}
+              onReservationTimeChange={handleReservationTimeChange}
             />
           )}
 
-          <button type="submit" className="btn btn-primary btn-block btn-checkout" disabled={isLookingUpGuest}>
-            {isLookingUpGuest
+          {orderError && <p className="checkout-inline-error" role="alert">{orderError}</p>}
+          <button type="submit" className="btn btn-primary btn-block btn-checkout" disabled={isLookingUpGuest || isSubmitting}>
+            {isSubmitting
+              ? "Submitting…"
+              : isLookingUpGuest
               ? "Checking…"
               : p.isCallWaiterRequest
                 ? "Send Call Waiter Request"

@@ -35,6 +35,63 @@ export interface CustomerOrder {
   isLocalOrder?: boolean;
 }
 
+function getErrorMessage(payload: unknown, depth = 0): string | null {
+  if (depth > 4 || payload == null) return null;
+  if (typeof payload === "string") {
+    const message = payload.trim();
+    return message && !/^(request failed(?: with status code \d+)?|bad request|internal server error)$/i.test(message)
+      ? message
+      : null;
+  }
+  if (Array.isArray(payload)) {
+    for (const item of payload) {
+      const message = getErrorMessage(item, depth + 1);
+      if (message) return message;
+    }
+    return null;
+  }
+  if (typeof payload !== "object") return null;
+
+  const record = payload as Record<string, unknown>;
+  for (const key of ["message", "error", "title", "detail", "errors", "data", "result"]) {
+    const value = getValue(record, key);
+    const message = getErrorMessage(value, depth + 1);
+    if (message) return message;
+  }
+  for (const value of Object.values(record)) {
+    const message = getErrorMessage(value, depth + 1);
+    if (message) return message;
+  }
+  return null;
+}
+
+export function getOrderErrorMessage(error: unknown): string {
+  const record = asRecord(error);
+  const response = asRecord(record?.response);
+  const responseData = response?.data;
+  const status = getNumber(response || {}, "status") ??
+    getNumber(asRecord(responseData) || {}, "statusCode");
+  const responseMessage = getErrorMessage(response?.data);
+  if (responseMessage) return responseMessage;
+
+  const message = getErrorMessage(error instanceof Error ? error.message : null);
+  if (message) return message;
+
+  if (status === 401 || status === 403) {
+    return "Your ordering session has expired. Please reopen the menu and try again.";
+  }
+  if (status === 400 || status === 409 || status === 422) {
+    return "The restaurant couldn’t accept this order. Check that the selected items and order time are available, then try again.";
+  }
+  if (status != null && status >= 500) {
+    return "The restaurant’s ordering service is temporarily unavailable. Please try again shortly.";
+  }
+  if (record?.code === "ERR_NETWORK" || record?.code === "ECONNABORTED" || record?.request) {
+    return "Could not connect to the ordering service. Check your connection and try again.";
+  }
+  return "Could not place the order. Please check your details and cart, then try again.";
+}
+
 function normalizeDob(value?: string): string | undefined {
   const trimmed = value?.trim();
   if (!trimmed) return undefined;

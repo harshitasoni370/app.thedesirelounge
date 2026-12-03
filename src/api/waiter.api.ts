@@ -76,7 +76,7 @@ export async function fetchWaiterTypes(
 ): Promise<WaiterRequestType[]> {
   const response = await apiClient.get("/Waiter/Types", {
     baseURL: URLS.api.waiterBase,
-    params: { companyId, branchId },
+    params: { company: companyId, branchId },
     signal,
   });
   assertWaiterApiSuccess(response.data);

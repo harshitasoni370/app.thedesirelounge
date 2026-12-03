@@ -12,11 +12,13 @@ const CART_ID_KEY = "ff_cart_id_v1";
 
 interface CartContextValue {
   items: CartItem[];
+  isCartReady: boolean;
   count: number;
   total: number;
   cartId: string | null;
   addToCart: (product: MenuItem, qty?: number) => void;
   rebuildServerCart: () => Promise<string | null>;
+  syncServerCart: () => Promise<string | null>;
   setQty: (productId: string, qty: number) => void;
   removeFromCart: (productId: string) => void;
   clearCart: () => void;
@@ -59,10 +61,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
   const [cartId, setCartId] = useState<string | null>(null);
   const [loadedStorageKey, setLoadedStorageKey] = useState<string | null>(null);
+  const [hydratedCartId, setHydratedCartId] = useState<string | null>(null);
   const cartIdByStorageKeyRef = useRef(new Map<string, string | null>());
   const storageKeyRef = useRef(storageKey);
   storageKeyRef.current = storageKey;
-  const addQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const cartMutationQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     if (!storageKey || !cartIdKey) {
@@ -113,7 +116,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
       .then((serverItems) => {
         if (!cancelled && serverItems.length > 0) persistItems(serverItems, storageKey);
       })
-      .catch((err) => console.error("Could not load saved cart", err));
+      .catch((err) => {
+        console.error("Could not load saved cart", err);
+      })
+      .finally(() => {
+        if (!cancelled) setHydratedCartId(cartId);
+      });
     return () => {
       cancelled = true;
     };
@@ -169,7 +177,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       }
     };
 
-    addQueueRef.current = addQueueRef.current.then(syncCartItem).catch((err) => {
+    cartMutationQueueRef.current = cartMutationQueueRef.current.then(syncCartItem).catch((err) => {
       console.error("Could not sync cart item", err);
     });
   };
@@ -177,7 +185,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const rebuildServerCart = async (): Promise<string | null> => {
     if (!storageKey || loadedStorageKey !== storageKey) return null;
     let rebuiltCartId: string | null = null;
-    const rebuildTask = addQueueRef.current.then(async () => {
+    const rebuildTask = cartMutationQueueRef.current.then(async () => {
       if (!session.companyId || !session.branchId || items.length === 0) return;
 
       persistCartId(null, storageKey);
@@ -205,11 +213,31 @@ export function CartProvider({ children }: { children: ReactNode }) {
       }
     });
 
-    addQueueRef.current = rebuildTask.then(() => undefined).catch((error) => {
+    cartMutationQueueRef.current = rebuildTask.then(() => undefined).catch((error) => {
       console.error("Could not rebuild server cart", error);
     });
     await rebuildTask;
     return rebuiltCartId;
+  };
+
+  const syncServerCart = async (): Promise<string | null> => {
+    if (!storageKey || loadedStorageKey !== storageKey) return null;
+
+    await cartMutationQueueRef.current;
+
+    const activeCartId = cartIdByStorageKeyRef.current.get(storageKey);
+    const currentItems = readLocal(storageKey, [] as CartItem[]);
+    if (!activeCartId || currentItems.length === 0) return null;
+
+    for (const item of currentItems) {
+      const cartItemId = item.cartItemId;
+      if (!cartItemId) {
+        throw new Error(`Cart item "${item.name}" is not synchronized with the server`);
+      }
+      await updateCartQuantity(activeCartId, cartItemId, item.qty);
+    }
+
+    return activeCartId;
   };
 
   const setQty = (productId: string, qty: number) => {
@@ -218,11 +246,17 @@ export function CartProvider({ children }: { children: ReactNode }) {
     const next = qty <= 0 ? items.filter((i) => i.id !== productId) : items.map((i) => (i.id === productId ? { ...i, qty } : i));
     persistItems(next, storageKey);
 
-    if (!cartIdByStorageKeyRef.current.get(storageKey) || !item?.cartItemId) return;
-    const activeCartId = cartIdByStorageKeyRef.current.get(storageKey)!;
-    const call =
-      qty <= 0 ? removeCartItem(activeCartId, item.cartItemId) : updateCartQuantity(activeCartId, item.cartItemId, qty);
-    call.catch((err) => console.error("Could not sync quantity change", err));
+    const activeCartId = cartIdByStorageKeyRef.current.get(storageKey);
+    const cartItemId = item?.cartItemId;
+    if (!activeCartId || !cartItemId) return;
+    const task = cartMutationQueueRef.current.then(() =>
+      qty <= 0
+        ? removeCartItem(activeCartId, cartItemId)
+        : updateCartQuantity(activeCartId, cartItemId, qty)
+    );
+    cartMutationQueueRef.current = task.catch((err) => {
+      console.error("Could not sync quantity change", err);
+    });
   };
 
   const removeFromCart = (productId: string) => {
@@ -231,8 +265,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
     persistItems(items.filter((i) => i.id !== productId), storageKey);
 
     const activeCartId = cartIdByStorageKeyRef.current.get(storageKey);
-    if (!activeCartId || !item?.cartItemId) return;
-    removeCartItem(activeCartId, item.cartItemId).catch((err) => console.error("Could not sync item removal", err));
+    const cartItemId = item?.cartItemId;
+    if (!activeCartId || !cartItemId) return;
+    const task = cartMutationQueueRef.current.then(() => removeCartItem(activeCartId, cartItemId));
+    cartMutationQueueRef.current = task.catch((err) => {
+      console.error("Could not sync item removal", err);
+    });
   };
 
   const clearCart = () => {
@@ -243,16 +281,23 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const activeItems = loadedStorageKey === storageKey ? items : [];
   const activeCartId = loadedStorageKey === storageKey ? cartId : null;
+  const isCartReady = Boolean(
+    storageKey &&
+      loadedStorageKey === storageKey &&
+      (!activeCartId || activeItems.length > 0 || hydratedCartId === activeCartId)
+  );
   const count = useMemo(() => activeItems.reduce((sum, i) => sum + i.qty, 0), [activeItems]);
   const total = useMemo(() => activeItems.reduce((sum, i) => sum + i.price * i.qty, 0), [activeItems]);
 
   const value: CartContextValue = {
     items: activeItems,
+    isCartReady,
     count,
     total,
     cartId: activeCartId,
     addToCart,
     rebuildServerCart,
+    syncServerCart,
     setQty,
     removeFromCart,
     clearCart,

@@ -20,7 +20,7 @@ export function PayBillPage() {
     return (
       <main className="page payment-page">
         <Header />
-        <MenuBack to="/orders?all=false" label="Back to Order" />
+        <MenuBack to="/orders?all=false" label="Back" />
         <section className="payment-empty">
           <span className="payment-empty__icon" aria-hidden="true"><NavIcon name="clipboard" /></span>
           <h1>Bill not available</h1>
@@ -45,7 +45,7 @@ export function PayBillPage() {
   return (
     <main className="page payment-page">
       <Header />
-      <MenuBack to="/orders?all=false" label="Back to Order" />
+      <MenuBack to="/orders?all=false" label="Back" />
 
       <div className="payment-shell">
         <header className="payment-heading">

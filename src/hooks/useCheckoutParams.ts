@@ -25,7 +25,7 @@ interface ReturningFromDeviceLike {
 export function useCheckoutParams(
   session: SessionLike,
   returningFromDevice: ReturningFromDeviceLike | null,
-  defaultCountryCode = DEFAULT_COUNTRY_CODE,
+  defaultCountryCode?: string,
 ) {
   const location = useLocation();
   const checkoutParams = new URLSearchParams(location.search);
@@ -66,14 +66,16 @@ export function useCheckoutParams(
   const urlPhone = readParam("mobile", "phone");
   const urlCountryCode =
     readParam("countryCode", "CountryCode") ||
+    defaultCountryCode ||
     (returningFromDevice?.countryCode && returningFromDevice.countryCode.length > 1
       ? returningFromDevice.countryCode
-      : defaultCountryCode);
+      : DEFAULT_COUNTRY_CODE);
   const urlPeople = readParam("guestCount", "people");
   const urlDob = readParam("dob", "dateOfBirth");
   const urlEmail = readParam("email");
   const urlSpecialRequest = readParam("specialRequest");
   const urlReservationDate = readParam("dateStart");
+  const urlReservationEndDate = readParam("dateEnd", "endDate");
   const urlCategoryName = readParam("categoryName");
   const urlTable =
    readParam(
@@ -106,7 +108,9 @@ export function useCheckoutParams(
     isCallWaiterRequest ||
       urlGameName ||
       (urlBookingType && urlBookingType !== "Table Reservation") ||
-      urlReservationCategory === "EVENT" ||
+      [urlReservationCategory, urlCategory].some((category) =>
+        ["EVENT", "LIVE_SPORTS"].includes(category.toUpperCase())
+      ) ||
       urlReservationCategory === "OFFER" ||
       urlReservationCategory === "EXCLUSIVE_OFFER" ||
       urlReservationCategory === "CUSTOM_MOMENT"
@@ -115,7 +119,10 @@ export function useCheckoutParams(
   const isCustomMomentReservation = urlBookingType === "Custom Moment" || Boolean(urlMomentId);
 
   const isLiveSportsReservation =
-    !isCustomMomentReservation && (urlReservationCategory === "EVENT" || urlCategory === "EVENT");
+    !isCustomMomentReservation &&
+    [urlReservationCategory, urlCategory].some((category) =>
+      ["EVENT", "LIVE_SPORTS"].includes(category.toUpperCase())
+    );
 
   const isOfferReservation = urlReservationCategory === "OFFER" || urlReservationCategory === "EXCLUSIVE_OFFER";
 
@@ -157,6 +164,7 @@ export function useCheckoutParams(
     urlEmail,
     urlSpecialRequest,
     urlReservationDate,
+    urlReservationEndDate,
     urlTable,
     urlCategoryName,
     urlBookingType,

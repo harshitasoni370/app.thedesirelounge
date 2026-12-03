@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { getCustomerByMobile } from "@/api/customer.api";
 import { getCustomerOrders, type CustomerOrder } from "@/api/order.api";
 import { Header } from "@/components/layout/Header";
+import { MenuBack } from "@/components/layout/MenuBack";
 import { Loader } from "@/components/ui/StatusStates";
 import { useSession } from "@/context/SessionContext";
 import { useAppSelector } from "@/store/hooks";
@@ -86,6 +87,7 @@ export function MyPaymentsPage() {
   return (
     <main className="page">
       <Header />
+      <MenuBack to="/orders?all=true" label="Back" />
       <div className="confirm confirm--bg payments-page">
         <header className="payments-page__header">
           <p className="orders-page__eyebrow">Your account</p>

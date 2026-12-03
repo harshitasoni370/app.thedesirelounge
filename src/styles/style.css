@@ -493,7 +493,7 @@ a.chip {
       rgba(0, 0, 0, 0.35) 70%,
       rgba(0, 0, 0, 0.82) 100%
     ),
-    url("../assets/images/hero.webp");
+    var(--app-bg-image, url("../assets/images/hero.webp"));
   background-repeat: no-repeat;
   background-size: cover;
   background-position: center center;
@@ -1853,7 +1853,7 @@ a.chip {
       rgba(0, 0, 0, 0.35) 70%,
       rgba(0, 0, 0, 0.82) 100%
     ),
-    url("../assets/images/hero.webp");
+    var(--app-bg-image, url("../assets/images/hero.webp"));
   background-repeat: no-repeat;
   background-size: cover;
   background-position: center center;
@@ -1932,6 +1932,7 @@ a.chip {
 }
 
 .stepper__check svg {
+  display: block;
   width: 8px;
   height: 8px;
   stroke-width: 3;
@@ -1949,6 +1950,14 @@ a.chip {
 
 .stepper__item.is-done .stepper__check {
   display: grid;
+}
+
+.stepper__check > span {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  line-height: 0;
 }
 
 .stepper__item.is-active .stepper__dot {
@@ -2203,6 +2212,24 @@ a.chip {
 
 .form-group {
   margin-bottom: 1rem;
+}
+
+.returning-mobile-change {
+  margin-top: 0.45rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 0.75rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.checkout-inline-error {
+  margin: 0.45rem 0 0;
+  color: var(--danger);
+  font-size: 0.78rem;
+  line-height: 1.45;
 }
 
 .form-label {
@@ -2680,6 +2707,7 @@ a.chip {
     font-size: 0.52rem;
     letter-spacing: 0.06em;
   }
+
 }
 
 .payment-options {
@@ -3122,7 +3150,7 @@ a.chip {
       rgba(0, 0, 0, 0.35) 70%,
       rgba(0, 0, 0, 0.82) 100%
     ),
-    url("../assets/images/hero.webp");
+    var(--app-bg-image, url("../assets/images/hero.webp"));
   background-repeat: no-repeat;
   background-size: cover;
   background-position: center center;
@@ -3453,6 +3481,19 @@ a.chip {
 
 .orders-page__header .confirm__lead {
   margin-bottom: 0.9rem;
+}
+
+.orders-page__actions {
+  display: flex;
+  justify-content: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.orders-page__menu {
+  min-height: 38px;
+  padding: 0.45rem 0.8rem;
+  font-size: 0.68rem;
 }
 
 .orders-page__refresh {
@@ -3827,6 +3868,12 @@ a.chip {
   padding: 1.5rem 1.25rem 2rem;
   max-width: 1100px;
   margin: 0 auto;
+}
+
+.category-grid__empty {
+  text-align: center;
+  color: var(--text-muted);
+  padding: 3rem 1rem;
 }
 
 .profile-avatar {
@@ -4260,6 +4307,7 @@ a.chip {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 0.75rem;
 }
 
@@ -4268,6 +4316,15 @@ a.chip {
   color: var(--accent);
   font-size: 0.95rem;
   white-space: nowrap;
+}
+
+.menu-card__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-left: auto;
 }
 
 .menu-card__add {
@@ -4291,12 +4348,84 @@ a.chip {
   transform: scale(0.97);
 }
 
+.menu-card__quantity-control {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0 0.45rem;
+  border: 1px solid rgba(217, 102, 20, 0.55);
+  border-radius: 6px;
+  background: rgba(217, 102, 20, 0.1);
+}
+
+.menu-card__quantity-control button {
+  display: grid;
+  width: 26px;
+  height: 30px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+.menu-card__quantity-control button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.menu-card__quantity-control output {
+  min-width: 1rem;
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.menu-card__total-quantity {
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.menu-card__quantity-add {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 1px solid rgba(217, 102, 20, 0.55);
+  border-radius: 6px;
+  background: rgba(217, 102, 20, 0.1);
+  color: var(--accent);
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+.menu-card__variant-quantities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.menu-card__variant-quantity {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 0.7rem;
+}
+
 .size-picker {
   position: fixed;
   inset: 0;
   z-index: 100;
   display: grid;
   place-items: center;
+  overflow-y: auto;
   padding: 1rem;
   background: rgba(0, 0, 0, 0.72);
   backdrop-filter: blur(5px);

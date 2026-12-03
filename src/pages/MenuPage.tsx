@@ -39,7 +39,12 @@ function MenuContent({
   // (not just the current one). Never blocks the items grid.
   const { categories, isLoading: catLoading } = useCategories(session.branchId, session.companyId);
 
-  const { items, isLoading: itemsLoading, error: itemsError } = useMenuItems(session.branchId, subcategoryId, false);
+  const { items, isLoading: itemsLoading, error: itemsError } = useMenuItems(
+    session.branchId,
+    subcategoryId,
+    false,
+    searchQuery
+  );
 
   const filteredItems = useMemo(() => {
     if (vegFilter === "veg") return items.filter((p) => p.veg);
@@ -86,11 +91,7 @@ function MenuContent({
   const hideDietTabs = isShisha || isDietSpecificSub || isEggSub || isBeverageSub || hasMissingFoodType;
   const visibleItems = hideDietTabs ? items : filteredItems;
   const normalizedSearch = searchQuery.trim().toLocaleLowerCase();
-  const displayedItems = normalizedSearch
-    ? visibleItems.filter((item) =>
-        `${item.name} ${item.description}`.toLocaleLowerCase().includes(normalizedSearch)
-      )
-    : visibleItems;
+  const displayedItems = visibleItems;
 
   return (
     <>

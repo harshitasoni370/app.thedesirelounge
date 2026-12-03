@@ -31,6 +31,7 @@ interface WebsiteConfig {
   appType: string | null;
   siteName: string | null;
   logoUrl: string | null;
+  backgroundUrl: string | null;
   themeJson: string | null;
   countryCode: string | null;
   phone: string | null;
@@ -233,6 +234,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           appType,
           siteName: readConfigValue(payload, ["siteName", "websiteName", "strSiteName"]),
           logoUrl: readConfigValue(payload, ["logoUrl", "logo", "strLogoUrl"]),
+          backgroundUrl: readConfigValue(payload, ["backgroundUrl", "strBackgroundUrl", "backgroundImage"]),
           themeJson: readConfigValue(payload, ["themeJson"]),
           countryCode: readConfigValue(payload, ["countryCode", "CountryCode"]),
           phone: readConfigValue(payload, ["phone", "mobile", "phoneNumber"]),
@@ -265,6 +267,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     const logoUrl = websiteConfig.logoUrl ? getImageUrl(websiteConfig.logoUrl) : undefined;
     if (favicon && logoUrl) favicon.href = logoUrl;
+
+    // Background art comes from WebsiteUrl/by-domain. It is exposed as a CSS
+    // variable so hero/checkout/confirm backgrounds pick it up automatically,
+    // while still falling back to the bundled default when it is not set.
+    const backgroundUrl = websiteConfig.backgroundUrl ? getImageUrl(websiteConfig.backgroundUrl) : undefined;
+    if (backgroundUrl) {
+      document.documentElement.style.setProperty("--app-bg-image", `url("${backgroundUrl}")`);
+    } else {
+      document.documentElement.style.removeProperty("--app-bg-image");
+    }
 
     const description = [siteName, websiteConfig.branchName, websiteConfig.address]
       .filter(Boolean)

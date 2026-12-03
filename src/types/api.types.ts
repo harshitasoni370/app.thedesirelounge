@@ -96,6 +96,7 @@ export interface SubCategoryApiRecord {
 export interface GetMenuItemRequest extends DayTimeFilter {
   subcategoryId: string;
   branchId: string;
+  search: string;
 }
 
 export interface MenuItemApiRecord {
@@ -159,7 +160,7 @@ export interface RemoveCartItemRequest {
   cartItemId: string;
 }
 
-/** POST /Cart/updatequantity — confirmed request shape from Postman. */
+/** PUT /Cart/updatequantity request shape. */
 export interface UpdateCartQuantityRequest {
   cartId: string;
   cartItemId: string;

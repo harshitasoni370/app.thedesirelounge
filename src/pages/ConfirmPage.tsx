@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { DigitalLoungeHomeLink, Header } from "@/components/layout/Header";
 import { Stepper } from "@/components/checkout/Stepper";
+import { useSession } from "@/context/SessionContext";
 import { NavIcon } from "@/components/ui/Icon";
 import { readLocal } from "@/utils/storage";
-import { formatAED, formatOrderTime, formatPhone, formatTable } from "@/utils/format";
+import { formatAED, formatOrderTime, formatPhone, formatTable, formatTimeInZone } from "@/utils/format";
 import {
   isAcceptedOrderStatus,
   isDeliveredOrderStatus,
@@ -28,11 +29,17 @@ interface StoredReservation {
   guestName?: string;
   countryCode?: string;
   mobile?: string;
+  email?: string;
+  guestCount?: number;
+  reservationCategory?: string;
+  specialRequest?: string;
+  extraDetails?: Record<string, unknown> | null;
   returnTo?: string;
 }
 
 export function ConfirmPage() {
   const navigate = useNavigate();
+  const { websiteConfig } = useSession();
   const [order, setOrder] = useState<PlacedOrder | null>(null);
   const [confirmation, setConfirmation] = useState<OrderConfirmation | null>(null);
   const [reservation, setReservation] = useState<StoredReservation | null>(null);
@@ -42,14 +49,11 @@ export function ConfirmPage() {
 
   useEffect(() => {
     const storedReservation = readLocal<StoredReservation | null>(RESERVATION_KEY, null);
-    if (storedReservation) {
-      setReservation(storedReservation);
-      return;
-    }
+    if (storedReservation) setReservation(storedReservation);
 
     const stored = readLocal<PlacedOrder | null>(ORDER_KEY, null);
     if (!stored) {
-      navigate("/");
+      if (!storedReservation) navigate("/");
       return;
     }
     setOrder(stored);
@@ -102,8 +106,11 @@ export function ConfirmPage() {
   }, [navigate]);
 
   if (!reservation && !order) return null;
+  const reservationExtraDetails = reservation
+    ? formatReservationExtraDetails(reservation.extraDetails)
+    : [];
 
-  if (reservation) {
+  if (reservation && !order) {
     return (
       <main className="page">
         <div className="confirm-home">
@@ -129,17 +136,57 @@ export function ConfirmPage() {
                 <dd>{reservation.moduleName || "—"}</dd>
               </div>
               <div className="confirm__row">
+                <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="clipboard" /></span><span>Reservation</span></dt>
+                <dd>{reservation.reservationTitle || reservation.moduleName || "—"}</dd>
+              </div>
+              {reservation.reservationCategory && (
+                <div className="confirm__row">
+                  <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="clipboard" /></span><span>Reservation Type</span></dt>
+                  <dd>{reservation.reservationCategory.replace(/[_-]+/g, " ")}</dd>
+                </div>
+              )}
+              {reservation.guestName && (
+                <div className="confirm__row">
+                  <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="user" /></span><span>Guest Name</span></dt>
+                  <dd>{reservation.guestName}</dd>
+                </div>
+              )}
+              {reservation.email && (
+                <div className="confirm__row">
+                  <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="clipboard" /></span><span>Email</span></dt>
+                  <dd>{reservation.email}</dd>
+                </div>
+              )}
+              {reservation.guestCount != null && (
+                <div className="confirm__row">
+                  <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="users" /></span><span>Guests</span></dt>
+                  <dd>{reservation.guestCount}</dd>
+                </div>
+              )}
+              <div className="confirm__row">
                 <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="table" /></span><span>Table</span></dt>
                 <dd>{formatTable(reservation.tableName)}</dd>
               </div>
               <div className="confirm__row">
                 <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="clock" /></span><span>Reservation Time</span></dt>
-                <dd>{reservation.reservationDateTime ? formatOrderTime(reservation.reservationDateTime) : formatOrderTime(reservation.createdAt)}</dd>
+                <dd>{formatTimeInZone(reservation.reservationDateTime || reservation.createdAt, websiteConfig?.timezone)}</dd>
               </div>
               <div className="confirm__row">
                 <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="phone" /></span><span>Mobile Number</span></dt>
-                <dd>{formatPhone(reservation.countryCode, reservation.mobile)}</dd>
+                <dd>{formatPhone(reservation.countryCode || websiteConfig?.countryCode || undefined, reservation.mobile)}</dd>
               </div>
+              {reservation.specialRequest && (
+                <div className="confirm__row">
+                  <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="clipboard" /></span><span>Special Request</span></dt>
+                  <dd>{reservation.specialRequest}</dd>
+                </div>
+              )}
+              {reservationExtraDetails.map(([label, value]) => (
+                <div className="confirm__row" key={label}>
+                  <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="clipboard" /></span><span>{label}</span></dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
             </dl>
 
             <p className="confirm__relax">
@@ -165,7 +212,6 @@ export function ConfirmPage() {
       ? acceptedAt + orderDetails.estimatedMinutes * 60_000
       : null);
   const remainingMs = estimatedReadyAt == null ? null : Math.max(0, estimatedReadyAt - now);
-  const apiItems = confirmation?.items ?? [];
 
   return (
     <main className="page">
@@ -219,6 +265,12 @@ export function ConfirmPage() {
           </section>
 
           <dl className="confirm__card">
+            {customer.name && (
+              <div className="confirm__row">
+                <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="user" /></span><span>Guest Name</span></dt>
+                <dd>{customer.name}</dd>
+              </div>
+            )}
             <div className="confirm__row">
               <dt>
                 <span className="confirm__row-icon" aria-hidden="true">
@@ -237,6 +289,12 @@ export function ConfirmPage() {
               </dt>
               <dd>{formatOrderDisplayTime(orderDetails?.orderDateTime || order.createdAt)}</dd>
             </div>
+            {/* {customer.reservationDateTime && (
+              <div className="confirm__row">
+                <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="clock" /></span><span>Requested For</span></dt>
+                <dd>{formatOrderDisplayTime(customer.reservationDateTime)}</dd>
+              </div>
+            )} */}
             <div className="confirm__row">
               <dt>
                 <span className="confirm__row-icon" aria-hidden="true">
@@ -253,8 +311,50 @@ export function ConfirmPage() {
                 </span>
                 <span>Mobile Number</span>
               </dt>
-              <dd>{formatPhone(orderDetails?.countryCode || customer.countryCode, orderDetails?.mobile || customer.phone)}</dd>
+              <dd>{formatPhone(orderDetails?.countryCode || customer.countryCode || websiteConfig?.countryCode || undefined, orderDetails?.mobile || customer.phone)}</dd>
             </div>
+            {customer.email && (
+              <div className="confirm__row">
+                <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="clipboard" /></span><span>Email</span></dt>
+                <dd>{customer.email}</dd>
+              </div>
+            )}
+            {customer.people && (
+              <div className="confirm__row">
+                <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="users" /></span><span>Guests</span></dt>
+                <dd>{customer.people}</dd>
+              </div>
+            )}
+            {reservation && (
+              <>
+                <div className="confirm__row">
+                  <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="clipboard" /></span><span>Reservation No.</span></dt>
+                  <dd>{reservation.reservationNo || "—"}</dd>
+                </div>
+                <div className="confirm__row">
+                  <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="clipboard" /></span><span>Reservation</span></dt>
+                  <dd>{reservation.reservationTitle || reservation.moduleName || "—"}</dd>
+                </div>
+                {reservation.reservationDateTime && (
+                  <div className="confirm__row">
+                    <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="clock" /></span><span>Reservation Time</span></dt>
+                    <dd>{formatTimeInZone(reservation.reservationDateTime, websiteConfig?.timezone)}</dd>
+                  </div>
+                )}
+                {reservation.specialRequest && (
+                  <div className="confirm__row">
+                    <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="clipboard" /></span><span>Reservation Request</span></dt>
+                    <dd>{reservation.specialRequest}</dd>
+                  </div>
+                )}
+                {reservationExtraDetails.map(([label, value]) => (
+                  <div className="confirm__row" key={`reservation-${label}`}>
+                    <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="clipboard" /></span><span>{label}</span></dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
+              </>
+            )}
             <div className="confirm__row">
               <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="clipboard" /></span><span>Order Status</span></dt>
               <dd>{orderDetails ? orderStatus : "Checking…"}</dd>
@@ -273,7 +373,7 @@ export function ConfirmPage() {
             )}
             <div className="confirm__row">
               <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="clipboard" /></span><span>Subtotal</span></dt>
-              <dd>{formatAED(orderDetails?.subTotal ?? order.total)}</dd>
+              <dd>{formatAED(order.total)}</dd>
             </div>
           </dl>
 
@@ -304,23 +404,16 @@ export function ConfirmPage() {
           <div className="confirm__summary" id="order-summary">
             <h2 className="confirm__summary-title">Order Summary</h2>
             <ul className="confirm__summary-list">
-              {apiItems.length > 0
-                ? apiItems.map((item, index) => (
-                    <li key={`${item.itemName}-${index}`}>
-                      <span><span className="qty">{item.quantity}×</span>{item.itemName}</span>
-                      <span>{formatAED(item.totalPrice)}</span>
-                    </li>
-                  ))
-                : order.items.map((item) => (
-                    <li key={item.id}>
-                      <span><span className="qty">{item.qty}×</span>{item.name}</span>
-                      <span>{formatAED(item.price * item.qty)}</span>
-                    </li>
-                  ))}
+              {order.items.map((item, index) => (
+                <li key={`${item.id}-${index}`}>
+                  <span><span className="qty">{item.qty}×</span>{item.name}{item.variant ? ` (${item.variant})` : ""}</span>
+                  <span>{formatAED(item.price * item.qty)}</span>
+                </li>
+              ))}
             </ul>
             <div className="confirm__summary-total">
               <span>Total</span>
-              <strong>{formatAED(orderDetails?.subTotal ?? order.total)}</strong>
+              <strong>{formatAED(order.total)}</strong>
             </div>
           </div>
         </section>
@@ -345,4 +438,24 @@ function formatRemainingTime(milliseconds: number): string {
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
   return hours > 0 ? `${hours}h ${minutes}m` : `${minutes} min`;
+}
+
+function formatReservationExtraDetails(
+  details?: Record<string, unknown> | null
+): Array<[string, string]> {
+  if (!details) return [];
+
+  return Object.entries(details)
+    .filter(([key, value]) =>
+      !["id", "name"].includes(key.toLowerCase()) &&
+      (typeof value === "string" || typeof value === "number") &&
+      String(value).trim().length > 0
+    )
+    .map(([key, value]) => [
+      key
+        .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+        .replace(/[_-]+/g, " ")
+        .replace(/\b\w/g, (letter) => letter.toUpperCase()),
+      String(value),
+    ]);
 }

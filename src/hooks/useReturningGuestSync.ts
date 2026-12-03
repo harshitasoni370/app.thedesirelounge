@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getCustomerByMobile } from "@/api/customer.api";
+import { getCustomerByMobile, getCustomerLookupErrorMessage } from "@/api/customer.api";
 import { isValidPhone, normalizeDob } from "@/utils/checkoutReservation";
 import type { GuestType } from "@/types/cart.types";
 import type { CountryCode } from "libphonenumber-js/max";
@@ -15,7 +15,6 @@ interface ReturningFromDeviceLike {
 }
 
 interface SessionLike {
-  companyId?: string | null;
   tableNumber?: string | null;
 }
 
@@ -47,6 +46,7 @@ interface FieldSetters {
 export function useReturningGuestSync(
   returningFromDevice: ReturningFromDeviceLike | null,
   session: SessionLike,
+  companyId: string,
   guestType: GuestType,
   countryCode: string,
   country: CountryCode,
@@ -58,7 +58,8 @@ export function useReturningGuestSync(
   const [isLookingUpGuest, setIsLookingUpGuest] = useState(deviceStatus === "loading");
   const [returningCustomer, setReturningCustomer] =
     useState<Awaited<ReturnType<typeof getCustomerByMobile>>>(null);
-  const [lookedUpMobile, setLookedUpMobile] = useState("");
+  const [lookedUpPhone, setLookedUpPhone] = useState("");
+  const [lookupError, setLookupError] = useState<string | null>(null);
 
   const {
     setName,
@@ -72,10 +73,10 @@ export function useReturningGuestSync(
     setGuestType,
   } = fields;
 
-  // Device-detected guest → pre-fill fields, then confirm via API once
-  // companyId is actually available.
+  // Device-detected guest → pre-fill fields. The normal mobile lookup
+  // effect below verifies this number and any number the guest changes it to.
   useEffect(() => {
-    if (!returningFromDevice || !session.companyId) return;
+    if (!returningFromDevice) return;
 
     setGuestType("returning");
 
@@ -95,22 +96,6 @@ export function useReturningGuestSync(
       setDob((prev) => prev || normalizeDob(returningFromDevice.dateOfBirth));
     }
 
-    const strippedMobile = returningFromDevice.mobile?.replace(/\D/g, "");
-    if (!strippedMobile) return;
-
-    getCustomerByMobile({
-      countryCode: returningFromDevice.countryCode || countryCode,
-      mobile: strippedMobile,
-      companyId: session.companyId,
-    })
-      .then((cust) => {
-        if (cust) {
-          setReturningCustomer(cust);
-          setLookedUpMobile(strippedMobile);
-        }
-      })
-      .catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     returningFromDevice?.customerId,
     returningFromDevice?.guestName,
@@ -118,7 +103,6 @@ export function useReturningGuestSync(
     returningFromDevice?.mobile,
     returningFromDevice?.dateOfBirth,
     hasCountryCodeParam,
-    session.companyId,
   ]);
 
   // Table number can resolve after mount — keep it synced.
@@ -128,54 +112,62 @@ export function useReturningGuestSync(
     setTableReturn((prev) => prev || session.tableNumber!);
   }, [session.tableNumber]);
 
-  // Manual mobile-based lookup — only when checkDevice hasn't already
-  // resolved the guest.
+  // Verify the current number, including a replacement for a device-detected number.
   useEffect(() => {
     const mobile = phoneReturn.replace(/\D/g, "");
 
-    if (returningFromDevice) return;
-
     setReturningCustomer(null);
-    setLookedUpMobile("");
+    setLookedUpPhone("");
+    setLookupError(null);
 
-    if (guestType !== "returning" || !session.companyId || !isValidPhone(mobile, countryCode, country)) {
+    if (guestType !== "returning" || !companyId || !isValidPhone(mobile, countryCode, country)) {
+      setIsLookingUpGuest(deviceStatus === "loading");
       return;
     }
 
     let cancelled = false;
+    const lookupKey = `${countryCode}:${mobile}`;
     setIsLookingUpGuest(true);
 
-    getCustomerByMobile({ countryCode, mobile, companyId: session.companyId })
-      .then((customer) => {
-        if (cancelled) return;
+    const timer = window.setTimeout(() => {
+      getCustomerByMobile({ countryCode, mobile, companyId })
+        .then((customer) => {
+          if (cancelled) return;
 
-        setReturningCustomer(customer);
-        setLookedUpMobile(mobile);
-
-        if (customer) {
-          setGuestType("returning");
-          const fullName = `${customer.firstName ?? ""} ${customer.lastName ?? ""}`.trim();
-          if (fullName) setName((prev) => prev || fullName);
-          if (customer.countryCode) setCountryCode((prev) => prev || customer.countryCode!);
-          if (customer.mobile) {
-            setPhone((prev) => prev || customer.mobile!);
-            setPhoneReturn((prev) => prev || customer.mobile!);
+          setReturningCustomer(customer);
+          setLookedUpPhone(lookupKey);
+          if (!customer) {
+            setLookupError("No account found for this number. Check it or choose New Here.");
+            return;
           }
-          if (customer.dob) setDob((prev) => prev || normalizeDob(customer.dob));
-          if (customer.guestCount) setPeople((prev) => prev || String(customer.guestCount));
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) console.error("Could not look up returning guest", error);
-      })
-      .finally(() => {
-        if (!cancelled) setIsLookingUpGuest(false);
-      });
+
+          const fullName = `${customer.firstName ?? ""} ${customer.lastName ?? ""}`.trim();
+          setName(() => fullName);
+          setDob(() => (customer.dob ? normalizeDob(customer.dob) : ""));
+          setPeople(() => (customer.guestCount ? String(customer.guestCount) : ""));
+        })
+        .catch((error) => {
+          if (cancelled) return;
+          console.error("Could not look up returning guest", error);
+          setLookupError(getCustomerLookupErrorMessage(error));
+        })
+        .finally(() => {
+          if (!cancelled) setIsLookingUpGuest(false);
+        });
+    }, 350);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
-  }, [country, countryCode, guestType, phoneReturn, session.companyId, returningFromDevice]);
+  }, [companyId, country, countryCode, deviceStatus, guestType, phoneReturn]);
 
-  return { isLookingUpGuest, setIsLookingUpGuest, returningCustomer, lookedUpMobile };
+  return {
+    isLookingUpGuest,
+    setIsLookingUpGuest,
+    returningCustomer,
+    lookedUpPhone,
+    lookupError,
+    setLookupError,
+  };
 }
