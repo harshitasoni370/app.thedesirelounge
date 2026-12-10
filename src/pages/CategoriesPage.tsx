@@ -239,15 +239,20 @@ function CategoriesContent({ searchQuery, menuView }: { searchQuery: string; men
   );
 }
 
-export function CategoriesPage() {
+export function CategoriesPage({
+  menuView,
+  onMenuViewChange,
+}: {
+  menuView: MenuView;
+  onMenuViewChange: (view: MenuView) => void;
+}) {
   const [searchQuery, setSearchQuery] = useState("");
-  const [menuView, setMenuView] = useState<MenuView>("grid");
 
   return (
     <main className="page">
       <Header
         menuView={menuView}
-        onMenuViewChange={setMenuView}
+        onMenuViewChange={onMenuViewChange}
         showCategorySelect={false}
         searchQuery={searchQuery}
         onSearchQueryChange={setSearchQuery}

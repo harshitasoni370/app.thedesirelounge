@@ -235,5 +235,14 @@ export function isGuid(value: string | null | undefined): value is string {
 export function isValidPhone(phone: string, countryCode: string, country?: CountryCode): boolean {
   const normalizedPhone = phone.trim();
   if (!normalizedPhone) return false;
-  return isValidPhoneNumber(normalizedPhone, country || getCountryForCallingCode(countryCode));
+  const region = country || getCountryForCallingCode(countryCode);
+  if (isValidPhoneNumber(normalizedPhone, region)) return true;
+
+  const digits = normalizedPhone.replace(/\D/g, "");
+  const callingCode = countryCode.replace(/\D/g, "");
+  return Boolean(
+    callingCode &&
+    digits.startsWith(callingCode) &&
+    isValidPhoneNumber(`+${digits}`)
+  );
 }

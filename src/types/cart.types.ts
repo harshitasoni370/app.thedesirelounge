@@ -18,9 +18,30 @@ export interface CartItem {
    * optimistic copy only).
    */
   cartItemId?: string;
+  restrictedForTakeaway?: boolean;
+  restrictedForDelivery?: boolean;
 }
 
 export type GuestType = "new" | "returning";
+
+export type OrderType = "dine-in" | "takeaway" | "home-delivery";
+
+export interface CustomerAddress {
+  id: string;
+  serverAddressId?: string;
+  label: "Home" | "Office" | "Other";
+  building: string;
+  unit: string;
+  street: string;
+  area: string;
+  emirate: string;
+  landmark: string;
+  latitude: number | null;
+  longitude: number | null;
+  mapsUrl: string;
+  instructions: string;
+  isDefault: boolean;
+}
 
 export interface CheckoutInfo {
   guestType: GuestType;
@@ -32,10 +53,13 @@ export interface CheckoutInfo {
   table: string;
   reservationDateTime?: string;
   otpVerified?: boolean;
-  orderType: "dine-in";
+  orderType: OrderType;
   payment: "cod";
   dob?: string;
   deviceId?: string;
+  pickupTime?: string;
+  deliveryAddress?: CustomerAddress;
+  deliveryCharge?: number;
 }
 
 export interface PlacedOrder {

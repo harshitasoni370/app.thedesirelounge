@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { getCustomerByMobile } from "@/api/customer.api";
 import { getCustomerOrders, type CustomerOrder } from "@/api/order.api";
 import { Header } from "@/components/layout/Header";
 import { MenuBack } from "@/components/layout/MenuBack";
 import { Loader } from "@/components/ui/StatusStates";
+import { useCustomerAuth } from "@/context/CustomerAuthContext";
 import { useSession } from "@/context/SessionContext";
 import { useAppSelector } from "@/store/hooks";
 import { selectCheckDeviceStatus, selectReturningCustomer } from "@/store/slices/qrContextSlice";
@@ -22,6 +23,7 @@ const ORDER_KEY = "ff_last_order_v1";
 export function OrdersPage() {
   const location = useLocation();
   const { session, websiteConfig } = useSession();
+  const { customer, token, isLoading: isCustomerLoading } = useCustomerAuth();
   const returningCustomer = useAppSelector(selectReturningCustomer);
   const deviceStatus = useAppSelector(selectCheckDeviceStatus);
   const [storedOrder] = useState<PlacedOrder | null>(() => readLocal<PlacedOrder | null>(ORDER_KEY, null));
@@ -48,12 +50,15 @@ export function OrdersPage() {
   const all = new URLSearchParams(location.search).get("all") === "true";
   const companyId = session.companyId || websiteConfig?.companyId || "";
   const customerId =
-    returningCustomer?.customerId ||
-    storedOrder?.customerId ||
-    resolvedCustomerId.current ||
+    (all ? customer?.customerId : returningCustomer?.customerId) ||
+    (!all ? storedOrder?.customerId || resolvedCustomerId.current : "") ||
     "";
-  const mobile = returningCustomer?.mobile || storedOrder?.customer.phone || "";
-  const countryCode = returningCustomer?.countryCode || storedOrder?.customer.countryCode || "+971";
+  const mobile = all
+    ? customer?.mobile || ""
+    : returningCustomer?.mobile || storedOrder?.customer.phone || "";
+  const countryCode = all
+    ? customer?.countryCode || "+971"
+    : returningCustomer?.countryCode || storedOrder?.customer.countryCode || "+971";
 
   useEffect(() => {
     let cancelled = false;
@@ -63,6 +68,13 @@ export function OrdersPage() {
       refreshing.current = true;
       setLoading(true);
       setError(null);
+
+      if (all && (isCustomerLoading || !customer || !token)) {
+        setOrders([]);
+        setLoading(false);
+        refreshing.current = false;
+        return;
+      }
 
       if (!companyId) {
         setError("Restaurant details are not available. Please reopen the menu and try again.");
@@ -79,7 +91,7 @@ export function OrdersPage() {
 
       try {
         let lookupCustomerId = customerId;
-        if (!lookupCustomerId && mobile) {
+        if (!lookupCustomerId && mobile && !all) {
           const customer = await getCustomerByMobile({
             companyId,
             countryCode,
@@ -92,7 +104,9 @@ export function OrdersPage() {
         if (cancelled) return;
         if (!lookupCustomerId) {
           setError(
-            mobile
+            all
+              ? "We could not verify your customer profile. Please sign in again."
+              : mobile
               ? "We could not find your customer profile. Please try again shortly."
               : "Place an order or scan your table QR to view your orders."
           );
@@ -100,7 +114,7 @@ export function OrdersPage() {
           return;
         }
 
-        const result = await getCustomerOrders(companyId, lookupCustomerId, all);
+        const result = await getCustomerOrders(companyId, lookupCustomerId, all, all ? token : undefined);
         if (!cancelled) {
           const nextStatuses = new Map<string, { status: string; accepted: boolean }>();
           let delivered = false;
@@ -143,10 +157,12 @@ export function OrdersPage() {
       cancelled = true;
       window.clearInterval(refreshInterval);
     };
-  }, [all, companyId, countryCode, customerId, deviceStatus, mobile, refreshKey]);
+  }, [all, companyId, countryCode, customer, customerId, deviceStatus, isCustomerLoading, mobile, refreshKey, token]);
 
   const localOrder =
-    storedOrder && matchesReturningCustomer(storedOrder, returningCustomer)
+    storedOrder &&
+    (!all || Boolean(customer?.customerId)) &&
+    matchesReturningCustomer(storedOrder, all ? customer : returningCustomer)
       ? toCustomerOrder(storedOrder)
       : null;
   const hasLocalOrderFromServer = Boolean(
@@ -156,6 +172,18 @@ export function OrdersPage() {
     localOrder && !hasLocalOrderFromServer
       ? [localOrder, ...orders]
       : orders;
+
+  if (all && isCustomerLoading) {
+    return <main className="page"><Header /><Loader label="Checking your sign-in…" /></main>;
+  }
+
+  if (all && (!customer || !token)) {
+    const loginParams = new URLSearchParams(location.search);
+    loginParams.delete("all");
+    loginParams.set("auth", "login");
+    loginParams.delete("returnTo");
+    return <Navigate to={`/checkout?${loginParams.toString()}`} replace />;
+  }
 
   return (
     <main className="page">
@@ -374,6 +402,7 @@ function CustomerOrderCard({ order, now }: { order: CustomerOrder; now: number }
 function toCustomerOrder(order: PlacedOrder): CustomerOrder {
   return {
     orderId: order.orderId || order.id,
+    customerId: order.customerId || null,
     orderNo: order.orderNo || null,
     orderDateTime: order.createdAt,
     tableNo: order.tableNumber,
@@ -400,7 +429,11 @@ function toCustomerOrder(order: PlacedOrder): CustomerOrder {
 
 function matchesReturningCustomer(
   order: PlacedOrder,
-  returningCustomer: ReturnType<typeof selectReturningCustomer>
+  returningCustomer: {
+    customerId?: string | null;
+    mobile?: string | null;
+    countryCode?: string | null;
+  } | null
 ): boolean {
   if (!returningCustomer) return true;
   if (order.customerId && returningCustomer.customerId) {

@@ -3,9 +3,16 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { Header } from "@/components/layout/Header";
 import { BackLink } from "@/components/layout/MenuBack";
 import { fetchTables, type TableOption } from "@/api/table.api";
-import { fetchWaiterTypes, type WaiterRequestType } from "@/api/waiter.api";
-import { DEFAULT_RESERVATION_MODULE_ID } from "@/config/urls";
+import {
+  createWaiterRequest,
+  fetchWaiterTypes,
+  type WaiterRequestType,
+} from "@/api/waiter.api";
 import { useSession } from "@/context/SessionContext";
+import { useCustomerAuth } from "@/context/CustomerAuthContext";
+import { writeLocal } from "@/utils/storage";
+import { useToast } from "@/context/ToastContext";
+import { NavIcon, NAV_ICONS } from "@/components/ui/Icon";
 
 type LoadStatus = "loading" | "succeeded" | "failed";
 
@@ -13,12 +20,32 @@ function readErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message.trim() ? error.message : fallback;
 }
 
+function getServiceIcon(name: string): string {
+  const key = name.toLowerCase();
+  if (/manager/.test(key)) return "manager";
+  if (/power/.test(key)) return "power";
+  if (/charger|mobile/.test(key)) return "charger";
+  if (/water/.test(key)) return "water";
+  if (/tissue|napkin/.test(key)) return "napkins";
+  if (/cutlery/.test(key)) return "cutlery";
+  if (/clean/.test(key)) return "clean";
+  if (/ac|air|adjust/.test(key)) return "ac";
+  if (/wi[- ]?fi/.test(key)) return "wifi";
+  if (/bill/.test(key)) return "bill";
+  if (/takeaway|takeaways/.test(key)) return "takeaway";
+  if (/delivery/.test(key)) return "delivery";
+  if (/other/.test(key)) return "other";
+  return "waiter";
+}
+
 function normalizeTableLabel(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/^table/, "");
 }
 
 export function CallWaiterPage() {
-  const { session, websiteConfig, deviceId } = useSession();
+  const { session, websiteConfig, deviceId, setTableNumber } = useSession();
+  const { customer: signedInCustomer } = useCustomerAuth();
+  const { showToast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
   const companyId = session.companyId || websiteConfig?.companyId || "";
@@ -35,6 +62,7 @@ export function CallWaiterPage() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [note, setNote] = useState("");
   const [submitError, setSubmitError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     if (!branchId) {
@@ -70,18 +98,22 @@ export function CallWaiterPage() {
   }, [branchId, tablesRetry]);
 
   useEffect(() => {
-    if (!session.tableId || selectedTableId) return;
-    setSelectedTableId(session.tableId);
-  }, [selectedTableId, session.tableId]);
+    if (session.tableId) {
+      setSelectedTableId(session.tableId);
+      return;
+    }
+    if (!session.tableNumber && !session.tableName) {
+      setSelectedTableId("");
+      return;
+    }
+    if (tables.length === 0) return;
 
-  useEffect(() => {
-    if (!session.tableNumber || selectedTableId || tables.length === 0) return;
-    const wanted = normalizeTableLabel(session.tableNumber);
+    const wanted = normalizeTableLabel(session.tableNumber || session.tableName || "");
     const match = tables.find((table) =>
       [table.name, table.code].some((value) => value && normalizeTableLabel(value) === wanted)
     );
     if (match) setSelectedTableId(match.id);
-  }, [selectedTableId, session.tableNumber, tables]);
+  }, [session.tableId, session.tableName, session.tableNumber, tables]);
 
   useEffect(() => {
     if (!companyId || !branchId) {
@@ -121,7 +153,7 @@ export function CallWaiterPage() {
     clearFeedback();
   };
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!selectedTableId) {
       setSubmitError("Please select your table number.");
@@ -135,69 +167,62 @@ export function CallWaiterPage() {
       setSubmitError("Venue details are missing. Please reopen this page from your table QR code.");
       return;
     }
-
-    const selectedReasons = types
-      .filter((type) => selectedIds.includes(type.id))
-      .map((type) => type.name);
+    const selectedRequestTypes = types.filter((type) => selectedIds.includes(type.id));
+    if (selectedRequestTypes.length === 0) {
+      setSubmitError("Please select an available service request.");
+      return;
+    }
+    const selectedReasons = selectedRequestTypes.map((type) => type.name);
     const selectedTable = tables.find((table) => table.id === selectedTableId);
     const reservationDetails = {
       id: "call-waiter",
       name: "Call Waiter",
-      type: "call-waiter",
-      categoryName: "Call Waiter",
-      category: "CALL_WAITER",
-      bookingType: "Call Waiter",
-      reasons: selectedReasons,
+      reasons: selectedReasons.join(", "),
       note: note.trim(),
-      selectedItem: {
-        id: "call-waiter-reason",
-        name: selectedReasons.join(", "),
-      },
     };
-    const specialRequest = [
-      "Call waiter requested.",
-      `Reason(s): ${selectedReasons.join(", ")}.`,
-      note.trim() ? `Additional note: ${note.trim()}` : "",
-    ]
-      .filter(Boolean)
-      .join(" ");
-    const params = new URLSearchParams(location.search);
-    [
-      "moduleId",
-      "mid",
-      "gameId",
-      "gid",
-      "gameName",
-      "gn",
-      "categoryName",
-      "cn",
-      "eventId",
-      "momentId",
-      "mid_event",
-      "offerId",
-      "offerName",
-      "offerPrice",
-    ].forEach((key) => params.delete(key));
-    params.set("companyId", companyId);
-    params.set("branchId", branchId);
-    params.set("tableId", selectedTableId);
-    params.set("moduleId", DEFAULT_RESERVATION_MODULE_ID);
-    params.set("categoryName", "Call Waiter");
-    if (selectedTable?.name || session.tableNumber) {
-      params.set("tableNumber", selectedTable?.name || session.tableNumber || "");
-    }
-    if (session.sessionId) params.set("sessionId", session.sessionId);
-    if (deviceId) params.set("deviceId", deviceId);
-    params.set("category", "CALL_WAITER");
-    params.set("reservationCategory", "CALL_WAITER");
-    params.set("reservationTitle", "Call Waiter");
-    params.set("bookingType", "Call Waiter");
-    params.set("specialRequest", specialRequest);
-    params.set("extraDetails", JSON.stringify(reservationDetails));
-    params.set("hideSteps", "true");
-    params.set("hideCardIcon", "true");
     setSubmitError("");
-    navigate({ pathname: "/checkout", search: `?${params.toString()}` });
+    setIsSubmitting(true);
+
+    try {
+      const customerName = signedInCustomer?.name?.trim() || "Guest";
+      const countryCode = signedInCustomer?.countryCode || websiteConfig?.countryCode || "+971";
+      const customerMobile = signedInCustomer?.mobile?.trim() || "";
+      await createWaiterRequest({
+        companyId,
+        branchId,
+        tableId: selectedTableId,
+        requestTypeIds: selectedRequestTypes.map((type) => type.id),
+        note: note.trim(),
+      });
+
+      writeLocal("ff_last_reservation_v1", {
+        reservationNo: null,
+        moduleName: "Call Waiter",
+        tableName: selectedTable?.name || session.tableNumber || null,
+        createdAt: new Date().toISOString(),
+        reservationTitle: "Call Waiter",
+        reservationCategory: "CALL_WAITER",
+        returnTo: "/categories",
+        reservationDateTime: new Date().toISOString(),
+        guestName: customerName,
+        countryCode,
+        mobile: customerMobile,
+        deviceId: deviceId || "",
+        extraDetails: reservationDetails,
+      });
+      writeLocal("ff_last_order_v1", null);
+      showToast("Service request submitted successfully");
+      navigate("/confirm", { replace: true });
+    } catch (error) {
+      console.error("Could not submit service request", error);
+      const message = error instanceof Error && error.message.trim()
+        ? error.message
+        : "Could not submit your request. Please try again.";
+      setSubmitError(message);
+      showToast(message);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const siteName = websiteConfig?.siteName || websiteConfig?.companyName || "The Desire Sheesha Lounge";
@@ -217,7 +242,7 @@ export function CallWaiterPage() {
         <header className="call-waiter-intro">
           <p className="checkout__eyebrow">Assistance</p>
           <h1 className="checkout__title">Call Waiter</h1>
-          <p>Select why you need us and your table number, then continue to registration.</p>
+          <p>Select the services you need and your table number, then submit your request.</p>
         </header>
 
         <form className="form-panel call-waiter-form" onSubmit={handleSubmit}>
@@ -230,7 +255,10 @@ export function CallWaiterPage() {
               className="form-select"
               value={selectedTableId}
               onChange={(event) => {
-                setSelectedTableId(event.target.value);
+                const tableId = event.target.value;
+                const selected = tables.find((table) => table.id === tableId);
+                setSelectedTableId(tableId);
+                setTableNumber(selected?.name || "", selected?.id || "");
                 clearFeedback();
               }}
               disabled={tablesStatus === "loading"}
@@ -262,7 +290,7 @@ export function CallWaiterPage() {
           </div>
 
           <fieldset className="call-waiter-reasons">
-            <legend className="form-label">Select one or more reasons</legend>
+            <legend className="form-label">Select one or more services</legend>
             {typesStatus === "loading" && <p role="status">Loading request types…</p>}
             {typesStatus === "failed" && (
               <div className="call-waiter-inline-error" role="alert">
@@ -273,23 +301,33 @@ export function CallWaiterPage() {
               </div>
             )}
             {typesStatus === "succeeded" && types.length === 0 && (
-              <p className="call-waiter-inline-error" role="alert">No waiter request types are available right now.</p>
+              <p className="call-waiter-inline-error" role="alert">No service options are available right now.</p>
             )}
-            {typesStatus === "succeeded" && types.map((type) => (
-              <label className="call-waiter-reason" key={type.id}>
-                <input
-                  type="checkbox"
-                  name="requestTypeIds"
-                  value={type.id}
-                  checked={selectedIds.includes(type.id)}
-                  onChange={() => toggleRequestType(type.id)}
-                />
-                <span>
-                  <strong>{type.name}</strong>
-                  {type.description && <small>{type.description}</small>}
-                </span>
-              </label>
-            ))}
+            {typesStatus === "succeeded" && (
+              <div className="call-waiter-reason-grid">
+                {types.map((type) => {
+                  const selected = selectedIds.includes(type.id);
+                  return (
+                    <button
+                      type="button"
+                      className={`call-waiter-reason${selected ? " is-selected" : ""}`}
+                      key={type.id}
+                      aria-pressed={selected}
+                      onClick={() => toggleRequestType(type.id)}
+                    >
+                      <span className={`call-waiter-reason__icon call-waiter-reason__icon--${getServiceIcon(type.name)}`} aria-hidden="true">
+                        <NavIcon name={getServiceIcon(type.name) as keyof typeof NAV_ICONS} />
+                      </span>
+                      <span className="call-waiter-reason__copy">
+                        <strong>{type.name}</strong>
+                        {type.description && <small>{type.description}</small>}
+                      </span>
+                      <span className="call-waiter-reason__check" aria-hidden="true">{selected ? "✓" : ""}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </fieldset>
 
           <div className="form-group">
@@ -316,11 +354,12 @@ export function CallWaiterPage() {
             disabled={
               typesStatus !== "succeeded" ||
               types.length === 0 ||
+              isSubmitting ||
               !selectedTableId ||
               (tablesStatus === "loading" && !selectedTable)
             }
           >
-            Continue to registration
+            {isSubmitting ? "Submitting…" : "Submit Service Request"}
           </button>
         </form>
       </section>

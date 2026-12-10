@@ -5,6 +5,7 @@ import type { CountryCode } from "libphonenumber-js/max";
 import { CountryCodeSelect } from "@/components/checkout/CountryCodeSelect";
 
 interface Props {
+  customerName: string;
   country: CountryCode;
   onCountryChange: (country: CountryCode) => void;
   mobile: string;
@@ -16,6 +17,7 @@ interface Props {
   tables: TableOption[];
   tablesLoading: boolean;
   onTableChange: (id: string) => void;
+  showTableField: boolean;
   isLiveSportsReservation: boolean;
   isReservationCheckout: boolean;
   reservationDate: string;
@@ -25,9 +27,12 @@ interface Props {
   reservationTime: string;
   onReservationDateChange: (value: string) => void;
   onReservationTimeChange: (value: string) => void;
+  hideCustomerMobile?: boolean;
+  hideOrderDateTime?: boolean;
 }
 
 export function ReturningGuestSummary({
+  customerName,
   country,
   onCountryChange,
   mobile,
@@ -39,6 +44,7 @@ export function ReturningGuestSummary({
   tables,
   tablesLoading,
   onTableChange,
+  showTableField,
   isLiveSportsReservation,
   isReservationCheckout,
   reservationDate,
@@ -48,12 +54,15 @@ export function ReturningGuestSummary({
   reservationTime,
   onReservationDateChange,
   onReservationTimeChange,
+  hideCustomerMobile = false,
+  hideOrderDateTime = false,
 }: Props) {
   const mobileInputRef = useRef<HTMLInputElement>(null);
 
   return (
     <div className="checkout-fields checkout-fields--stack">
-      <div className="form-group">
+      {/* {customerName && <p className="returning-customer-name">Ordering as <strong>{customerName}</strong></p>} */}
+      {!hideCustomerMobile && <div className="form-group">
         <label className="form-label" htmlFor="returning-mobile">Mobile Number</label>
         <div className="field-input field-input--phone">
           <span className="field-input__icon" aria-hidden="true">
@@ -91,9 +100,9 @@ export function ReturningGuestSummary({
             {lookupError}
           </p>
         )}
-      </div>
+      </div>}
 
-      <div className="form-group">
+      {showTableField && <div className="form-group">
         <label className="form-label">Table Number</label>
         <div className="field-input">
           <span className="field-input__icon" aria-hidden="true">
@@ -117,9 +126,9 @@ export function ReturningGuestSummary({
             ))}
           </select>
         </div>
-      </div>
+      </div>}
 
-      <div className="form-group">
+      {!hideOrderDateTime && <div className="form-group">
         <label className="form-label" htmlFor="returning-order-date">
           {isReservationCheckout ? "Reservation Date" : "Order Date"}
         </label>
@@ -133,9 +142,9 @@ export function ReturningGuestSummary({
           onChange={(event) => onReservationDateChange(event.target.value)}
           required
         />
-      </div>
+      </div>}
 
-      <div className="form-group">
+      {!hideOrderDateTime && <div className="form-group">
         <label className="form-label" htmlFor="returning-order-time">
           {isReservationCheckout ? "Reservation Time" : "Order Time"}
         </label>
@@ -147,7 +156,7 @@ export function ReturningGuestSummary({
           onChange={(event) => onReservationTimeChange(event.target.value)}
           required
         />
-      </div>
+      </div>}
     </div>
   );
 }

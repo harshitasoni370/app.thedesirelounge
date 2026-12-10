@@ -1,5 +1,6 @@
 import { URLS } from "@/config/urls";
 import { formatAED } from "@/utils/format";
+import { normalizeCustomerName } from "@/utils/customerName";
 import type { CartItem } from "@/types/cart.types";
 
 /**
@@ -53,7 +54,7 @@ export function buildOrderWhatsAppMessage(params: {
   const lines = [
     `New Order — ${params.restaurantName || "The Desire Lounge"}`,
     params.orderNo ? `Order No: ${params.orderNo}` : null,
-    `Guest: ${params.guestName}`,
+    `Guest: ${normalizeCustomerName("", "", params.guestName) || params.guestName.trim()}`,
     `Mobile: ${params.countryCode} ${params.mobile}`,
     params.email ? `Email: ${params.email}` : null,
     params.table ? `Table: ${params.table}` : null,
@@ -82,7 +83,7 @@ export function buildReservationWhatsAppMessage(params: {
 }): string {
   const lines = [
     `New Reservation — ${params.restaurantName || "The Desire Lounge"} — ${params.reservationTitle}`,
-    `Guest: ${params.guestName}`,
+    `Guest: ${normalizeCustomerName("", "", params.guestName) || params.guestName.trim()}`,
     `Mobile: ${params.countryCode} ${params.mobile}`,
     params.reservationDateTime
       ? `When: ${params.reservationDateTime}`

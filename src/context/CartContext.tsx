@@ -146,6 +146,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
             description: product.description || "",
             veg: product.veg,
             qty,
+            restrictedForTakeaway: product.restrictedForTakeaway,
+            restrictedForDelivery: product.restrictedForDelivery,
           },
         ];
     persistItems(next, storageKey);

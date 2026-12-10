@@ -286,6 +286,8 @@ export const fetchQrContext = createAsyncThunk(
       readQueryParam(params, "tableCode") ||
       readQueryParam(params, "tableNo") ||
       readQueryParam(params, "tableNumber") ||
+      readQueryParam(params, "tableName") ||
+      resolveParam(params, "tableName") ||
       readQueryParam(params, "name");
     const readParam = (...keys: string[]) =>
       keys.some((key) => Boolean(readQueryParam(params, key)) || Boolean(resolveParam(params, key)));
@@ -294,7 +296,10 @@ export const fetchQrContext = createAsyncThunk(
       readParam("branchId", "branchID", "uidBranchId", "bid") &&
       (readParam("tableId", "tableID", "uidTableId", "tid") ||
         readParam("sessionId", "tableSessionId", "Table-Session-Id", "sid"));
-    if (!QR_CONTEXT_PARAMS.some((key) => readQueryParam(params, key)) && !hasForwardedContext) return null;
+    if (
+      !QR_CONTEXT_PARAMS.some((key) => readQueryParam(params, key) || resolveParam(params, key)) &&
+      !hasForwardedContext
+    ) return null;
 
     const deviceId = extractDeviceId(search, params);
     const requestDomain = readQueryParam(params, "domain") || domain || window.location.hostname;
@@ -413,7 +418,15 @@ const initialState: QrContextState = {
 const qrContextSlice = createSlice({
   name: "qrContext",
   initialState,
-  reducers: {},
+  reducers: {
+    clearQrContext(state) {
+      state.params = {};
+      state.data = null;
+      state.status = "idle";
+      state.error = null;
+      state.fetchedAt = null;
+    },
+  },
   extraReducers: (builder) => {
     builder
       .addCase(fetchQrContext.pending, (state) => {
@@ -447,6 +460,15 @@ const qrContextSlice = createSlice({
       });
   },
 });
+
+export const { clearQrContext } = qrContextSlice.actions;
+export function clearPersistedQrContext(): void {
+  try {
+    sessionStorage.removeItem(QR_CONTEXT_STORAGE_KEY);
+  } catch (error) {
+    console.warn("Could not clear the saved QR context", error);
+  }
+}
 
 export const selectQrContext = (state: { qrContext: QrContextState }) => state.qrContext;
 export const selectQrContextError = (state: { qrContext: QrContextState }) => state.qrContext.error;

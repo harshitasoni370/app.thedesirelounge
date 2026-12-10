@@ -20,8 +20,10 @@ const categoriesRequests = new Map<string, Promise<Category[]>>();
  * GetSubCategory (confirmed flow — see subCategory.api.ts).
  */
 export function useCategories(branchId: string | null, companyId: string | null): UseCategoriesResult {
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const initialCacheKey = branchId ? `${companyId || ""}:${branchId}` : "";
+  const initialCategories = initialCacheKey ? categoriesCache.get(initialCacheKey) || [] : [];
+  const [categories, setCategories] = useState<Category[]>(initialCategories);
+  const [isLoading, setIsLoading] = useState(initialCategories.length === 0);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -84,7 +86,12 @@ export function useCategories(branchId: string | null, companyId: string | null)
         }
       } catch (err) {
         console.error(err);
-        if (!cancelled && !hasLoaded) setError("Could not load the menu. Please try again.");
+        if (!cancelled && !hasLoaded && categoriesCache.get(cacheKey)?.length) {
+          setCategories(categoriesCache.get(cacheKey) || []);
+          setError(null);
+        } else if (!cancelled && !hasLoaded) {
+          setError("Could not load the menu. Please try again.");
+        }
       } finally {
         categoriesRequests.delete(cacheKey);
         refreshing = false;

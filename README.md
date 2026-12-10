@@ -90,6 +90,15 @@ navigating between home and menu:
 For a different API environment, update `.env.local` or the centralized
 values in `src/config/urls.ts`; do not edit endpoint strings across pages.
 
+## Delivery checkout configuration
+
+The checkout reads `serviceableAreas` and `deliveryCharge` from the
+website-by-domain response. For a single-tenant deployment that does not
+return those settings yet, configure `VITE_DELIVERY_AREAS` as a comma-separated
+list and `VITE_DELIVERY_CHARGE` as the flat AED fee. Delivery submission stays
+disabled if either value is missing. Saved customer addresses currently live
+in browser storage until customer-address API endpoints are available.
+
 ## API integration — matches the `RestaurantOS_UAT` Postman collection
 
 All endpoints below are wired up exactly as shown in the Postman

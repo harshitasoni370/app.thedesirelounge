@@ -17,6 +17,7 @@ interface UseMenuItemsResult {
  * of serving hours.
  */
 export function useMenuItems(
+  companyId: string | null,
   branchId: string | null,
   subcategoryId: string | undefined,
   filterByAvailability = false,
@@ -28,11 +29,12 @@ export function useMenuItems(
   const search = searchQuery.trim();
 
   useEffect(() => {
-    if (!branchId || !subcategoryId) {
+    if (!companyId || !branchId || !subcategoryId) {
       setIsLoading(false);
       return;
     }
 
+    const activeCompanyId = companyId;
     const activeBranchId = branchId;
     const activeSubcategoryId = subcategoryId;
     let cancelled = false;
@@ -58,7 +60,11 @@ export function useMenuItems(
           time = getCurrentTime();
         }
 
-        const result = await fetchMenuItems(activeBranchId, activeSubcategoryId, { dayOfWeek, time, search });
+        const result = await fetchMenuItems(activeCompanyId, activeBranchId, activeSubcategoryId, {
+          dayOfWeek,
+          time,
+          search,
+        });
         if (!cancelled) {
           setItems(result);
           setError(null);
@@ -88,7 +94,7 @@ export function useMenuItems(
       window.removeEventListener("focus", refreshIfVisible);
       document.removeEventListener("visibilitychange", refreshIfVisible);
     };
-  }, [branchId, subcategoryId, filterByAvailability, search]);
+  }, [companyId, branchId, subcategoryId, filterByAvailability, search]);
 
   return { items, isLoading, error };
 }

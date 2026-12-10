@@ -16,15 +16,22 @@ const waiterApiUrl = import.meta.env.DEV
   ? (import.meta.env.VITE_WAITER_API_PROXY_BASE || "/waiter-api").replace(/\/+$/, "")
   : waiterApiBase;
 
-// Use Vite's same-origin proxy during local development to avoid browser CORS.
-const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? "/api" : defaults.apiBaseUrl);
+const apiBaseUrl = import.meta.env.DEV
+  ? "/api"
+  : import.meta.env.VITE_API_BASE_URL || defaults.apiBaseUrl;
 
 export const URLS = {
   api: {
     base: apiBaseUrl,
-    websiteByDomain: "/domain-api/WebsiteUrl/by-domain",
-    qrContext: import.meta.env.VITE_QR_CONTEXT_API_URL || `${apiBaseUrl}/QR/qrcontext`,
-    checkDevice: import.meta.env.VITE_CHECK_DEVICE_API_URL || `${apiBaseUrl}/QR/checkDevice`,
+    websiteByDomain: import.meta.env.DEV
+      ? "/api/WebsiteUrl/by-domain"
+      : `${defaults.apiBaseUrl}/WebsiteUrl/by-domain`,
+    qrContext: import.meta.env.DEV
+      ? "/api/QR/qrcontext"
+      : import.meta.env.VITE_QR_CONTEXT_API_URL || `${apiBaseUrl}/QR/qrcontext`,
+    checkDevice: import.meta.env.DEV
+      ? "/api/QR/checkDevice"
+      : import.meta.env.VITE_CHECK_DEVICE_API_URL || `${apiBaseUrl}/QR/checkDevice`,
     waiterBase: waiterApiUrl,
     imageBase: import.meta.env.VITE_IMAGE_BASE_URL || defaults.imageBaseUrl,
   },
@@ -41,7 +48,17 @@ export const URLS = {
 
 export const QR_CONTEXT_STORAGE_KEY = "desire_qr_context";
 export const TABLE_SESSION_STORAGE_KEY = "tableSessionId";
-export const QR_CONTEXT_PARAMS = ["tableCode", "type", "location", "name", "resturant", "restaurant"] as const;
+export const QR_CONTEXT_PARAMS = [
+  "tableCode",
+  "tableNumber",
+  "tableNo",
+  "tableName",
+  "type",
+  "location",
+  "name",
+  "resturant",
+  "restaurant",
+] as const;
 
 export const DEFAULT_COUNTRY_CODE = "+971";
 export const DEFAULT_RESERVATION_MODULE_ID = "3e340f23-d842-47f0-98e8-b0d458dc22dd";

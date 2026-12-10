@@ -34,6 +34,9 @@ interface Props {
   isReservationCheckout: boolean;
   isLiveSportsReservation: boolean;
   tableRequired: boolean;
+  showTableField: boolean;
+  hideCustomerMobile?: boolean;
+  hideOrderDateTime?: boolean;
 }
 
 export function NewGuestFields({
@@ -66,6 +69,9 @@ export function NewGuestFields({
   isReservationCheckout,
   isLiveSportsReservation,
   tableRequired,
+  showTableField,
+  hideCustomerMobile = false,
+  hideOrderDateTime = false,
 }: Props) {
   const latestDob = addDaysToDateString(today, -1);
 
@@ -92,7 +98,7 @@ export function NewGuestFields({
         </div>
       </div>
 
-      <div className="form-group">
+      {!hideCustomerMobile && <div className="form-group">
         <label className="form-label" htmlFor="input-phone">
           Mobile Number
         </label>
@@ -114,7 +120,7 @@ export function NewGuestFields({
             required
           />
         </div>
-      </div>
+      </div>}
 
       <div className="form-group">
         <label className="form-label" htmlFor="input-dob">
@@ -183,7 +189,7 @@ export function NewGuestFields({
         </div>
       </div>
 
-      <div className="form-group">
+      {!hideOrderDateTime && <div className="form-group">
         <label className="form-label" htmlFor="input-order-date">
           {isReservationCheckout ? "Reservation Date" : "Order Date"}
         </label>
@@ -199,9 +205,9 @@ export function NewGuestFields({
             required
           />
         </div>
-      </div>
+      </div>}
 
-      <div className="form-group">
+      {!hideOrderDateTime && <div className="form-group">
         <label className="form-label" htmlFor="input-order-time">
           {isReservationCheckout ? "Reservation Time" : "Order Time"}
         </label>
@@ -215,7 +221,7 @@ export function NewGuestFields({
             required
           />
         </div>
-      </div>
+      </div>}
 
       {isReservationCheckout && (
         <div className="form-group">
@@ -234,7 +240,7 @@ export function NewGuestFields({
         </div>
       )}
 
-      <div className="form-group">
+      {showTableField && <div className="form-group">
         <label className="form-label" htmlFor="input-table">
           Table Number
         </label>
@@ -262,7 +268,7 @@ export function NewGuestFields({
           </select>
         </div>
         <p className="form-help">{table || "Choose your table number to continue."}</p>
-      </div>
+      </div>}
     </div>
   );
 }

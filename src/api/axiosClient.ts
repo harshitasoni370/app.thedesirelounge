@@ -145,9 +145,10 @@ export function api<T = unknown>(config: AxiosRequestConfig) {
     return Promise.reject(new Error("Please scan the QR again"));
   }
 
+  const isOrderRequest = /\/Order\/order/i.test(url);
   const mergedHeaders = {
     ...rawHeaders,
-    ...(qrFlow && tableSessionId ? { "Table-Session-Id": tableSessionId } : {}),
+    ...(!isOrderRequest && qrFlow && tableSessionId ? { "Table-Session-Id": tableSessionId } : {}),
   };
 
   return apiClient.request<T>({ ...config, headers: mergedHeaders });
@@ -164,6 +165,9 @@ export const apiClient = axios.create({
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
+    if (axios.isCancel(error) || error?.code === "ERR_CANCELED") {
+      return Promise.reject(error);
+    }
     // Centralized place to log/report API failures.
     console.error("[API ERROR]", error?.config?.url, error?.message, {
       status: error?.response?.status,

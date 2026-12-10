@@ -3,6 +3,8 @@ import { useLocation } from "react-router-dom";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
   checkDevice,
+  clearPersistedQrContext,
+  clearQrContext,
   fetchQrContext,
   resolveParam,
   selectDeviceId,
@@ -10,7 +12,6 @@ import {
 } from "@/store/slices/qrContextSlice";
 import { readLocal, writeLocal } from "@/utils/storage";
 import { EMPTY_SESSION, type DiningSession } from "@/types/session.types";
-import { STATIC_SESSION } from "@/config/staticSession";
 import { URLS } from "@/config/urls";
 import { setTableSessionId } from "@/api/axiosClient";
 import { createTableSession } from "@/api/tableSession.api";
@@ -130,6 +131,47 @@ function readSearchParam(params: URLSearchParams, key: string): string | null {
   return null;
 }
 
+function hasEndedDiningSession(payload: unknown): boolean {
+  const queue: unknown[] = [payload];
+  const visited = new Set<object>();
+  const isTrue = (value: unknown) =>
+    value === true || value === 1 || String(value).trim().toLowerCase() === "true";
+  const endedStatuses = new Set([
+    "exited",
+    "checked_out",
+    "checkedout",
+    "closed",
+    "settled",
+    "bill_settled",
+    "completed",
+    "ended",
+  ]);
+
+  while (queue.length) {
+    const current = queue.shift();
+    if (!current || typeof current !== "object" || visited.has(current)) continue;
+    visited.add(current);
+    const record = current as Record<string, unknown>;
+    if (
+      isTrue(record.isExited ?? record.IsExited) ||
+      isTrue(record.isCheckedOut ?? record.IsCheckedOut) ||
+      isTrue(record.isClosed ?? record.IsClosed) ||
+      isTrue(record.isSettled ?? record.IsSettled)
+    ) return true;
+
+    const status = String(record.sessionStatus ?? record.SessionStatus ?? "")
+      .trim()
+      .toLowerCase()
+      .replace(/[\s-]+/g, "_");
+    if (endedStatuses.has(status)) return true;
+    Object.values(record).forEach((value) => {
+      if (value && typeof value === "object") queue.push(value);
+    });
+  }
+
+  return false;
+}
+
 interface SessionContextValue {
   session: DiningSession;
   isReady: boolean;
@@ -140,7 +182,9 @@ interface SessionContextValue {
   websiteConfig: WebsiteConfig | null;
   websiteConfigStatus: WebsiteConfigStatus;
   websiteConfigError: string | null;
-  setTableNumber: (table: string) => void;
+  diningSessionEnded: boolean;
+  setTableNumber: (table: string, tableId?: string) => void;
+  clearTableSelection: () => void;
   clearSession: () => void;
   deviceId: string | null;
 }
@@ -173,11 +217,28 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const hasQrUrl = Boolean(
     readSearchParam(urlParams, "type") ||
       readSearchParam(urlParams, "tableCode") ||
+      readUrlParam("tableNumber", "tableNo", "tableName") ||
       readSearchParam(urlParams, "location") ||
       readSearchParam(urlParams, "name") ||
       readSearchParam(urlParams, "resturant") ||
       readSearchParam(urlParams, "restaurant") ||
       hasForwardedContext
+  );
+  const urlTableLabel = readUrlParam("tableCode", "tableNumber", "tableNo", "tableName", "name");
+  const qrContextTableLabel = [
+    "tableCode",
+    "tableNumber",
+    "tableNo",
+    "tableName",
+    "name",
+  ].map((key) => resolveParam(qrContext.params, key)).find(Boolean) || "";
+  const qrContextTableId = resolveParam(qrContext.params, "tableId") || "";
+  const qrContextMatchesCurrentTable = !hasQrUrl || (
+    urlTableLabel
+      ? Boolean(qrContextTableLabel) &&
+        qrContextTableLabel.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/^table/, "") ===
+          urlTableLabel.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/^table/, "")
+      : !tableId || qrContextTableId === tableId
   );
   const localDomainOverrideParam = import.meta.env.DEV
     ? urlParams.get("websiteDomain")?.trim()
@@ -289,33 +350,52 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     !hasQrUrl &&
     persistedSession.source !== "qr" &&
     Boolean((websiteConfig?.companyId && websiteConfig.branchId) || (companyId && branchId));
-  const buildDirectSession = (): DiningSession => ({
-    ...EMPTY_SESSION,
-    companyId: websiteConfig?.companyId || companyId || "",
-    companyName: websiteConfig?.companyName || resolveParam(urlParams, "companyName"),
-    branchId: websiteConfig?.branchId || branchId || "",
-    branchName: websiteConfig?.branchName || resolveParam(urlParams, "branchName"),
-    source: "direct",
-    capturedFrom: window.location.href,
-  });
+  const buildDirectSession = (): DiningSession => {
+    const nextCompanyId = websiteConfig?.companyId || companyId || "";
+    const nextBranchId = websiteConfig?.branchId || branchId || "";
+    const savedTable =
+      persistedSession.source === "direct" &&
+      persistedSession.companyId === nextCompanyId &&
+      persistedSession.branchId === nextBranchId
+        ? {
+            tableId: persistedSession.tableId,
+            tableNumber: persistedSession.tableNumber,
+            tableName: persistedSession.tableName,
+          }
+        : {};
+
+    return {
+      ...EMPTY_SESSION,
+      ...savedTable,
+      companyId: nextCompanyId,
+      companyName: websiteConfig?.companyName || resolveParam(urlParams, "companyName"),
+      branchId: nextBranchId,
+      branchName: websiteConfig?.branchName || resolveParam(urlParams, "branchName"),
+      source: "direct",
+      capturedFrom: window.location.href,
+    };
+  };
   const [session, setSession] = useState<DiningSession>(() => {
     if (isDirectEntry) return buildDirectSession();
-    if (!hasForwardedContext) return persistedSession;
+    if (!hasQrUrl) return persistedSession;
     return {
       ...EMPTY_SESSION,
       source: "qr",
-      companyId: companyId || "",
+      companyId: companyId || websiteConfig?.companyId || "",
       companyName: resolveParam(urlParams, "companyName"),
-      branchId: branchId || "",
+      branchId: branchId || websiteConfig?.branchId || "",
       branchName: resolveParam(urlParams, "branchName"),
       tableId: tableId || "",
-      tableNumber:
-        readUrlParam("tableNumber", "tableNo", "tableName", "name") || "",
-      tableName: resolveParam(urlParams, "tableName"),
+      tableNumber: urlTableLabel || "",
+      tableName: urlTableLabel || "",
       sessionId: sessionId || "",
       capturedFrom: window.location.href,
     };
   });
+  const diningSessionEnded =
+    qrContext.status === "succeeded" &&
+    qrContextMatchesCurrentTable &&
+    hasEndedDiningSession(qrContext.data);
 
   useEffect(() => {
     if (isDirectEntry) {
@@ -324,22 +404,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const forwardedSession: DiningSession = {
         ...EMPTY_SESSION,
         source: "qr",
-        companyId: companyId || "",
+        companyId: companyId || websiteConfig?.companyId || "",
         companyName: resolveParam(urlParams, "companyName"),
-        branchId: branchId || "",
+        branchId: branchId || websiteConfig?.branchId || "",
         branchName: resolveParam(urlParams, "branchName"),
         tableId: tableId || "",
-        tableNumber:
-          readUrlParam("tableNumber", "tableNo", "tableName", "name") || "",
-        tableName: resolveParam(urlParams, "tableName"),
+        tableNumber: urlTableLabel || "",
+        tableName: urlTableLabel || "",
         sessionId: sessionId || "",
         capturedFrom: window.location.href,
       };
-      persist(
-        hasForwardedContext
-          ? forwardedSession
-          : { ...EMPTY_SESSION, source: "qr", capturedFrom: window.location.href }
-      );
+      persist(forwardedSession);
     }
     if (!readSearchParam(urlParams, "domain") && websiteConfigStatus === "loading") return;
     dispatch(fetchQrContext({ search: location.search, domain: websiteConfig?.domain || domain }));
@@ -373,6 +448,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (qrContext.status !== "succeeded" || !qrContext.data) return;
+    if (!qrContextMatchesCurrentTable) return;
     // Direct flow me purane QR context se sessionId/tableId wapas nahi lena.
     if (!hasQrUrl && (isDirectEntry || session.source === "direct")) return;
 
@@ -406,23 +482,37 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       companyName: readValue(["companyName"]) || session.companyName,
       branchId: readValue(["branchId", "uidBranchId"]) || readParam("branchId", "uidBranchId") || session.branchId,
       branchName: readValue(["branchName"]) || session.branchName,
-      tableId: readValue(["tableId", "uidTableId"]) || readParam("tableId", "uidTableId") || session.tableId,
+      tableId: readParam("tableId", "uidTableId") || readValue(["tableId", "uidTableId"]) || session.tableId,
       tableNumber:
+        urlTableLabel ||
         readValue(["tableNumber", "tableNo"]) ||
         readParam("tableNumber", "tableNo", "name", "tableName") ||
         session.tableNumber,
-      tableName: readValue(["tableName"]) || readParam("tableName") || session.tableName,
-      sessionId: readValue(["sessionId"]) || readParam("sessionId") || session.sessionId,
+      tableName: urlTableLabel || readValue(["tableName"]) || readParam("tableName") || session.tableName,
+      sessionId: readParam("sessionId", "tableSessionId") || readValue(["sessionId"]) || session.sessionId,
       source: hasQrUrl ? "qr" : session.source,
       capturedFrom: window.location.href,
       updatedAt: new Date().toISOString(),
     };
     persist(next);
-  }, [qrContext.data, qrContext.params, qrContext.status]);
+  }, [hasQrUrl, qrContext.data, qrContext.params, qrContext.status, qrContextMatchesCurrentTable, urlTableLabel]);
+
+  useEffect(() => {
+    if (!diningSessionEnded || session.source !== "qr") return;
+    if (!session.tableId && !session.tableNumber && !session.tableName && !session.sessionId) return;
+    persist({
+      ...session,
+      tableId: null,
+      tableNumber: null,
+      tableName: null,
+      sessionId: null,
+      updatedAt: new Date().toISOString(),
+    });
+  }, [diningSessionEnded, session]);
 
   useEffect(() => {
     // Direct flow me table session create nahi karni.
-    if (session.source === "direct") return;
+    if (session.source === "direct" || diningSessionEnded) return;
     if (session.sessionId || !session.companyId || !session.branchId || !session.tableId) return;
     let cancelled = false;
 
@@ -440,7 +530,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [session]);
+  }, [diningSessionEnded, session]);
 
   const persist = (next: DiningSession) => {
     writeLocal(SESSION_KEY, next);
@@ -450,6 +540,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const captureSession = (): boolean => {
     if (hasQrUrl) {
+      if (diningSessionEnded) return false;
       return Boolean(
         (qrContext.status === "succeeded" && qrContext.data) ||
           (session.companyId && session.branchId)
@@ -459,7 +550,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
     const next: DiningSession = {
       ...session,
-      ...STATIC_SESSION,
       companyId: websiteConfig.companyId,
       companyName: websiteConfig.companyName,
       branchId: websiteConfig.branchId,
@@ -471,8 +561,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return true;
   };
 
-  const setTableNumber = (table: string) => {
-    persist({ ...session, tableNumber: table, updatedAt: new Date().toISOString() });
+  const setTableNumber = (table: string, tableId?: string) => {
+    persist({
+      ...session,
+      tableNumber: table,
+      tableName: table,
+      ...(tableId !== undefined ? { tableId } : {}),
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const clearTableSelection = () => {
+    persist({
+      ...session,
+      tableId: null,
+      tableNumber: null,
+      tableName: null,
+      updatedAt: new Date().toISOString(),
+    });
+    dispatch(clearQrContext());
+    clearPersistedQrContext();
   };
 
   const clearSession = () => {
@@ -484,7 +592,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     session.companyId &&
       session.branchId &&
       (hasQrUrl
-        ? session.source === "qr"
+        ? session.source === "qr" && !diningSessionEnded
         : websiteConfigStatus === "succeeded" &&
           session.companyId === websiteConfig?.companyId &&
           session.branchId === websiteConfig.branchId)
@@ -502,11 +610,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       websiteConfig,
       websiteConfigStatus,
       websiteConfigError,
+      diningSessionEnded,
       setTableNumber,
+      clearTableSelection,
       clearSession,
       deviceId,
     }),
-    [session, isReady, hasSession, captureSession, websiteConfig, websiteConfigStatus, websiteConfigError, deviceId]
+    [
+      session,
+      isReady,
+      hasSession,
+      captureSession,
+      websiteConfig,
+      websiteConfigStatus,
+      websiteConfigError,
+      diningSessionEnded,
+      setTableNumber,
+      clearTableSelection,
+      clearSession,
+      deviceId,
+    ]
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

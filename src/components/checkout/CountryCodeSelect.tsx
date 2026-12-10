@@ -6,6 +6,7 @@ import type { CountryCallingCodeOption } from "@/utils/countryCallingCodes";
 interface Props {
   country: CountryCode;
   onChange: (country: CountryCode) => void;
+  disabled?: boolean;
 }
 
 const selectStyles: StylesConfig<CountryCallingCodeOption, false> = {
@@ -21,7 +22,7 @@ const selectStyles: StylesConfig<CountryCallingCodeOption, false> = {
     minHeight: "100%",
     "&:hover": { borderColor: "transparent" },
   }),
-  valueContainer: (base) => ({ ...base, minWidth: 0, padding: "0 6px" }),
+  valueContainer: (base) => ({ ...base, minWidth: 0, padding: "0 15px 0 6px" }),
   singleValue: (base) => ({
     ...base,
     color: "rgba(255, 255, 255, 0.88)",
@@ -31,7 +32,7 @@ const selectStyles: StylesConfig<CountryCallingCodeOption, false> = {
     whiteSpace: "nowrap",
   }),
   input: (base) => ({ ...base, color: "white", margin: 0, padding: 0 }),
-  indicatorsContainer: (base) => ({ ...base, width: 20 }),
+  indicatorsContainer: (base) => ({ ...base, width: 35 }),
   dropdownIndicator: (base) => ({ ...base, color: "rgba(255, 255, 255, 0.65)", padding: "0 4px" }),
   indicatorSeparator: () => ({ display: "none" }),
   menu: (base) => ({ ...base, color: "#202020", minWidth: 260, zIndex: 20 }),
@@ -45,7 +46,7 @@ const selectStyles: StylesConfig<CountryCallingCodeOption, false> = {
   }),
 };
 
-export function CountryCodeSelect({ country, onChange }: Props) {
+export function CountryCodeSelect({ country, onChange, disabled = false }: Props) {
   const selectedOption = COUNTRY_CALLING_CODES.find((option) => option.country === country) || null;
 
   return (
@@ -55,6 +56,7 @@ export function CountryCodeSelect({ country, onChange }: Props) {
       classNamePrefix="country-code-select"
       options={COUNTRY_CALLING_CODES}
       value={selectedOption}
+      isDisabled={disabled}
       onChange={(option) => {
         if (option) onChange(option.country);
       }}

@@ -12,12 +12,14 @@ import type { MenuItem } from "@/types/menu.types";
  * everything regardless of availability window.
  */
 export async function fetchMenuItems(
+  companyId: string,
   branchId: string,
   subcategoryId: string,
   options?: { dayOfWeek?: number | null; time?: string | null; search?: string }
 ): Promise<MenuItem[]> {
   const payload: GetMenuItemRequest = {
     subcategoryId,
+    CompanyId: companyId,
     branchId,
     dayOfWeek: options?.dayOfWeek ?? null,
     time: options?.time ?? null,

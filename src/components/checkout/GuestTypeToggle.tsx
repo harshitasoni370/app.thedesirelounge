@@ -34,8 +34,8 @@ export function GuestTypeToggle({ guestType, onChange }: Props) {
           <NavIcon name="user-return" />
         </span>
         <span className="guest-toggle__copy">
-          <span className="guest-toggle__title">Returning</span>
-          <span className="guest-toggle__sub">I've ordered here before.</span>
+          <span className="guest-toggle__title">Existing User</span>
+          <span className="guest-toggle__sub">I already have an account.</span>
         </span>
       </button>
     </div>

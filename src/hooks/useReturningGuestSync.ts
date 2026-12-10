@@ -53,9 +53,12 @@ export function useReturningGuestSync(
   phoneReturn: string,
   deviceStatus: string,
   hasCountryCodeParam: boolean,
+  hasSignedInCustomer: boolean,
   fields: FieldSetters
 ) {
-  const [isLookingUpGuest, setIsLookingUpGuest] = useState(deviceStatus === "loading");
+  const [isLookingUpGuest, setIsLookingUpGuest] = useState(
+    deviceStatus === "loading" && !hasSignedInCustomer
+  );
   const [returningCustomer, setReturningCustomer] =
     useState<Awaited<ReturnType<typeof getCustomerByMobile>>>(null);
   const [lookedUpPhone, setLookedUpPhone] = useState("");
@@ -120,8 +123,13 @@ export function useReturningGuestSync(
     setLookedUpPhone("");
     setLookupError(null);
 
-    if (guestType !== "returning" || !companyId || !isValidPhone(mobile, countryCode, country)) {
-      setIsLookingUpGuest(deviceStatus === "loading");
+    if (
+      guestType !== "returning" ||
+      hasSignedInCustomer ||
+      !companyId ||
+      !isValidPhone(mobile, countryCode, country)
+    ) {
+      setIsLookingUpGuest(deviceStatus === "loading" && !hasSignedInCustomer);
       return;
     }
 
@@ -160,7 +168,7 @@ export function useReturningGuestSync(
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [companyId, country, countryCode, deviceStatus, guestType, phoneReturn]);
+  }, [companyId, country, countryCode, deviceStatus, guestType, hasSignedInCustomer, phoneReturn]);
 
   return {
     isLookingUpGuest,

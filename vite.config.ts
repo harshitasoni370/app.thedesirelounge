@@ -10,8 +10,9 @@ export default defineConfig(({ mode }) => {
     environment === "production"
       ? "https://restaurents-api.cylsys.com/api"
       : "https://fumesandflavoursapi.cylsysuat.com/api";
-  const waiterApiBaseUrl =
-    env.VITE_WAITER_API_BASE_URL || env.VITE_API_BASE_URL || defaultApiBaseUrl;
+  const apiBaseUrl = env.VITE_API_BASE_URL || defaultApiBaseUrl;
+  const apiTarget = new URL(apiBaseUrl, defaultApiBaseUrl).origin;
+  const waiterApiBaseUrl = env.VITE_WAITER_API_BASE_URL || apiBaseUrl;
   const waiterApiTarget = new URL(waiterApiBaseUrl, defaultApiBaseUrl).origin;
 
   return {
@@ -25,13 +26,13 @@ export default defineConfig(({ mode }) => {
       port: 5173,
       proxy: {
         "/domain-api": {
-          target: "https://fumesandflavoursapi.cylsysuat.com",
+          target: apiTarget,
           changeOrigin: true,
           secure: true,
           rewrite: (path) => path.replace(/^\/domain-api/, "/api"),
         },
         "/api": {
-          target: "https://fumesandflavoursapi.cylsysuat.com",
+          target: apiTarget,
           changeOrigin: true,
           secure: true,
         },

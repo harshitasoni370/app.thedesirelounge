@@ -104,8 +104,41 @@ export function useCheckoutParams(
     }
   })();
 
+  const isCustomMomentReservation = urlBookingType === "Custom Moment" || Boolean(urlMomentId);
+  const privateExperienceCategories = [urlReservationCategory, urlCategory].map((value) =>
+    value.toUpperCase().replace(/[_-]+/g, " ").trim()
+  );
+  const privateExperienceCategoryTypes = [
+    "PRIVATE EXPERIENCE",
+    "PRIVATE GATHERING",
+    "BIRTHDAY",
+    "BIRTHDAY CELEBRATION",
+    "ANNIVERSARY",
+    "ANNIVERSARY CELEBRATION",
+    "CORPORATE",
+    "CORPORATE EVENT",
+    "WEDDING",
+    "WEDDING / RECEPTION",
+    "FAMILY GATHERING",
+  ];
+  const privateExperienceBookingTypes = [
+    "private experience",
+    "private gathering",
+    "birthday celebration",
+    "anniversary celebration",
+    "corporate event",
+    "corporate booking",
+    "wedding / reception",
+    "family gathering",
+  ];
+  const isPrivateExperience =
+    isCustomMomentReservation ||
+    privateExperienceCategories.some((category) => privateExperienceCategoryTypes.includes(category)) ||
+    privateExperienceBookingTypes.includes(urlBookingType.trim().toLowerCase());
+
   const isSessionReservation = Boolean(
     isCallWaiterRequest ||
+      isPrivateExperience ||
       urlGameName ||
       (urlBookingType && urlBookingType !== "Table Reservation") ||
       [urlReservationCategory, urlCategory].some((category) =>
@@ -115,8 +148,6 @@ export function useCheckoutParams(
       urlReservationCategory === "EXCLUSIVE_OFFER" ||
       urlReservationCategory === "CUSTOM_MOMENT"
   );
-
-  const isCustomMomentReservation = urlBookingType === "Custom Moment" || Boolean(urlMomentId);
 
   const isLiveSportsReservation =
     !isCustomMomentReservation &&
@@ -170,6 +201,7 @@ export function useCheckoutParams(
     urlBookingType,
     urlReservationCategory,
     isCallWaiterRequest,
+    isPrivateExperience,
     urlReservationTitle,
     urlCategory,
     urlExtraDetails,

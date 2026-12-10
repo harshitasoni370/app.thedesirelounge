@@ -28,7 +28,6 @@ export function CategoryTile({ name, href, image, variant = "default", state }: 
         alt={name}
         className="category-item__image"
         loading="lazy"
-        fetchPriority="auto"
         decoding="async"
         onError={(e) => {
           (e.currentTarget as HTMLImageElement).src = placeholderDish;

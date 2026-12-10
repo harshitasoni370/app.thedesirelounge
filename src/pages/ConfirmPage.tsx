@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { DigitalLoungeHomeLink, Header } from "@/components/layout/Header";
-import { Stepper } from "@/components/checkout/Stepper";
+import { MenuBack } from "@/components/layout/MenuBack";
 import { useSession } from "@/context/SessionContext";
 import { NavIcon } from "@/components/ui/Icon";
 import { readLocal } from "@/utils/storage";
 import { formatAED, formatOrderTime, formatPhone, formatTable, formatTimeInZone } from "@/utils/format";
+import { normalizeCustomerName } from "@/utils/customerName";
 import {
   isAcceptedOrderStatus,
   isDeliveredOrderStatus,
@@ -109,6 +110,7 @@ export function ConfirmPage() {
   const reservationExtraDetails = reservation
     ? formatReservationExtraDetails(reservation.extraDetails)
     : [];
+  const isWaiterCall = reservation?.reservationCategory === "CALL_WAITER";
 
   if (reservation && !order) {
     return (
@@ -117,38 +119,44 @@ export function ConfirmPage() {
           <DigitalLoungeHomeLink />
         </div>
         <div className="confirm confirm--bg">
-          {/* <Stepper active="confirmation" /> */}
           <section className="confirm__panel" aria-labelledby="reservation-confirm-title">
-            <h1 id="reservation-confirm-title" className="confirm__title">Reservation Confirmed!</h1>
+            <h1 id="reservation-confirm-title" className="confirm__title">
+              {isWaiterCall ? "Service Request Sent!" : "Reservation Confirmed!"}
+            </h1>
             <p className="confirm__thanks">Thank you for choosing Desire Sheesha Lounge.</p>
             <p className="confirm__lead">
-              Your reservation has been created successfully. A confirmation email has been sent to you.
+              {isWaiterCall
+                ? "Your request has been sent to the restaurant team."
+                : "Your reservation has been created successfully. A confirmation email has been sent to you."}
             </p>
-            <span className="checkout__ornament confirm__ornament" aria-hidden="true" />
 
             <dl className="confirm__card">
+              {!isWaiterCall && (
+                <div className="confirm__row">
+                  <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="clipboard" /></span><span>Reservation No.</span></dt>
+                  <dd>{reservation.reservationNo || "—"}</dd>
+                </div>
+              )}
+              {!isWaiterCall && (
+                <div className="confirm__row">
+                  <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="clipboard" /></span><span>Module</span></dt>
+                  <dd>{reservation.moduleName || "—"}</dd>
+                </div>
+              )}
               <div className="confirm__row">
-                <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="clipboard" /></span><span>Reservation No.</span></dt>
-                <dd>{reservation.reservationNo || "—"}</dd>
-              </div>
-              <div className="confirm__row">
-                <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="clipboard" /></span><span>Module</span></dt>
-                <dd>{reservation.moduleName || "—"}</dd>
-              </div>
-              <div className="confirm__row">
-                <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="clipboard" /></span><span>Reservation</span></dt>
+                <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="clipboard" /></span><span>{isWaiterCall ? "Request" : "Reservation"}</span></dt>
                 <dd>{reservation.reservationTitle || reservation.moduleName || "—"}</dd>
               </div>
               {reservation.reservationCategory && (
                 <div className="confirm__row">
-                  <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="clipboard" /></span><span>Reservation Type</span></dt>
+                  <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="clipboard" /></span><span>{isWaiterCall ? "Request Type" : "Reservation Type"}</span></dt>
                   <dd>{reservation.reservationCategory.replace(/[_-]+/g, " ")}</dd>
                 </div>
               )}
               {reservation.guestName && (
                 <div className="confirm__row">
                   <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="user" /></span><span>Guest Name</span></dt>
-                  <dd>{reservation.guestName}</dd>
+                  <dd>{normalizeCustomerName("", "", reservation.guestName)}</dd>
                 </div>
               )}
               {reservation.email && (
@@ -168,7 +176,7 @@ export function ConfirmPage() {
                 <dd>{formatTable(reservation.tableName)}</dd>
               </div>
               <div className="confirm__row">
-                <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="clock" /></span><span>Reservation Time</span></dt>
+                <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="clock" /></span><span>{isWaiterCall ? "Request Time" : "Reservation Time"}</span></dt>
                 <dd>{formatTimeInZone(reservation.reservationDateTime || reservation.createdAt, websiteConfig?.timezone)}</dd>
               </div>
               <div className="confirm__row">
@@ -216,10 +224,9 @@ export function ConfirmPage() {
   return (
     <main className="page">
       <Header />
+      <MenuBack to="/categories" label="Back to Menu" />
 
       <div className="confirm confirm--bg">
-        <Stepper active="confirmation" />
-
         <section className="confirm__panel" aria-labelledby="confirm-title">
           <h1 id="confirm-title" className="confirm__title">
             {orderStatus === "ACCEPTED" ? "Order Accepted" : "Order Received"}
@@ -230,7 +237,6 @@ export function ConfirmPage() {
               ? "The restaurant has accepted your order and is preparing it."
               : "Your order is placed. Please wait while the restaurant accepts it."}
           </p>
-          <span className="checkout__ornament confirm__ornament" aria-hidden="true" />
 
           <section className={`order-tracking${accepted ? " is-accepted" : ""}`} aria-live="polite">
             <span className="order-tracking__status">
@@ -268,7 +274,7 @@ export function ConfirmPage() {
             {customer.name && (
               <div className="confirm__row">
                 <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="user" /></span><span>Guest Name</span></dt>
-                <dd>{customer.name}</dd>
+                <dd>{normalizeCustomerName("", "", customer.name)}</dd>
               </div>
             )}
             <div className="confirm__row">
@@ -386,20 +392,6 @@ export function ConfirmPage() {
               <span className="confirm__relax-accent"> Our team will take care of the rest!</span>
             </span>
           </p>
-
-          <div className="confirm__actions">
-            <Link to="/categories" className="btn btn-outline confirm__btn">
-              <NavIcon name="home" />
-              Back to Menu
-            </Link>
-            {/* <Link to="/pay-bill" className="btn btn-primary confirm__btn">
-              Pay Bill
-            </Link> */}
-            <a href="#order-summary" className="btn btn-primary confirm__btn">
-              <NavIcon name="clipboard" />
-              View Order
-            </a>
-          </div>
 
           <div className="confirm__summary" id="order-summary">
             <h2 className="confirm__summary-title">Order Summary</h2>

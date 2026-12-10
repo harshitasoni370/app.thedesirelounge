@@ -237,7 +237,6 @@ export function ProductCard({ product, priority = false }: { product: MenuItem; 
           src={imageSrc}
           alt={product.name}
           loading={priority ? "eager" : "lazy"}
-          fetchPriority={priority ? "high" : "auto"}
           decoding="async"
           width={400}
           height={300}
