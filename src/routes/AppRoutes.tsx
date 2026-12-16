@@ -14,6 +14,7 @@ import { CallWaiterPage } from "@/pages/CallWaiterPage";
 import { PayBillPage } from "@/pages/PayBillPage";
 import { MyPaymentsPage } from "@/pages/MyPaymentsPage";
 import { resolveParam } from "@/store/slices/qrContextSlice";
+import SmartOrder from "@/components/smartOrder/SmartOrder";
 
 /**
  * /category and /menu carry NO id in the URL — the category/subcategory
@@ -69,6 +70,7 @@ export function AppRoutes() {
       <Route path="/call-waiter" element={<CallWaiterPage />} />
       <Route path="/pay-bill" element={<PayBillPage />} />
       <Route path="/payments" element={<MyPaymentsPage />} />
+      <Route path="/ai-order" element={<SmartOrder />} />
       <Route path="*" element={<HomePage />} />
     </Routes>
   );

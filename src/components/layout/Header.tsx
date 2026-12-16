@@ -8,7 +8,7 @@ import { useCategories } from "@/hooks/useCategories";
 import { getImageUrl } from "@/utils/imageUrl";
 import { useAppSelector } from "@/store/hooks";
 import { selectQrContext } from "@/store/slices/qrContextSlice";
-
+import "@/styles/aiOrder.css";
 export type MenuView = "grid" | "table";
 
 export function DigitalLoungeHomeLink() {
@@ -22,8 +22,12 @@ export function DigitalLoungeHomeLink() {
     const url = new URL(websiteConfig.digitalLoungeUrl, window.location.origin);
     if (session.source === "qr") {
       const sourceParams = new URLSearchParams();
-      Object.entries(qrContext.params).forEach(([key, value]) => sourceParams.set(key, value));
-      new URLSearchParams(location.search).forEach((value, key) => sourceParams.set(key, value));
+      Object.entries(qrContext.params).forEach(([key, value]) =>
+        sourceParams.set(key, value),
+      );
+      new URLSearchParams(location.search).forEach((value, key) =>
+        sourceParams.set(key, value),
+      );
       sourceParams.forEach((value, key) => url.searchParams.set(key, value));
     }
 
@@ -59,8 +63,14 @@ export function Header({
   const scrolled = useHeaderScrolled();
   const location = useLocation();
   const navigate = useNavigate();
-  const siteName = websiteConfig?.siteName || websiteConfig?.companyName || "The Desire Sheesha Lounge";
-  const [brandWord, ...brandDescription] = siteName.trim().replace(/^the\s+/i, "").split(/\s+/);
+  const siteName =
+    websiteConfig?.siteName ||
+    websiteConfig?.companyName ||
+    "The Desire Sheesha Lounge";
+  const [brandWord, ...brandDescription] = siteName
+    .trim()
+    .replace(/^the\s+/i, "")
+    .split(/\s+/);
   const logoTitle = brandWord ? `The ${brandWord}` : siteName;
   const logoTag =
     brandDescription.join(" ") || websiteConfig?.branchName || "Sheesha Lounge";
@@ -82,12 +92,15 @@ export function Header({
         "OFFER",
         "EXCLUSIVE_OFFER",
         "CUSTOM_MOMENT",
-      ].includes(reservationCategory || "")
+      ].includes(reservationCategory || ""),
     );
 
   const companyId = session.companyId || websiteConfig?.companyId;
   const branchId = session.branchId || websiteConfig?.branchId;
-  const { categories } = useCategories(menuView !== undefined ? branchId || null : null, companyId || null);
+  const { categories } = useCategories(
+    menuView !== undefined ? branchId || null : null,
+    companyId || null,
+  );
   const currentSubcategoryId =
     (location.state as { subcategoryId?: string } | null)?.subcategoryId || "";
 
@@ -99,7 +112,12 @@ export function Header({
 
     navigate(
       { pathname: "/menu", search: location.search },
-      { state: { subcategoryId: subcategory.id, categoryId: subcategory.categoryId } }
+      {
+        state: {
+          subcategoryId: subcategory.id,
+          categoryId: subcategory.categoryId,
+        },
+      },
     );
   };
 
@@ -107,7 +125,8 @@ export function Header({
   if (companyId) callWaiterParams.set("companyId", companyId);
   if (branchId) callWaiterParams.set("branchId", branchId);
   if (session.tableId) callWaiterParams.set("tableId", session.tableId);
-  if (session.tableNumber) callWaiterParams.set("tableNumber", session.tableNumber);
+  if (session.tableNumber)
+    callWaiterParams.set("tableNumber", session.tableNumber);
   if (session.sessionId) callWaiterParams.set("sessionId", session.sessionId);
   if (deviceId) callWaiterParams.set("deviceId", deviceId);
   const callWaiterSearch = callWaiterParams.toString();
@@ -118,7 +137,9 @@ export function Header({
 
   return (
     <>
-      <header className={`hero__top${scrolled ? " is-scrolled" : ""}${menuView !== undefined ? " hero__top--menu" : ""}`}>
+      <header
+        className={`hero__top${scrolled ? " is-scrolled" : ""}${menuView !== undefined ? " hero__top--menu" : ""}`}
+      >
         <Link to="/" className="logo">
           <img
             src={logoUrl}
@@ -137,7 +158,9 @@ export function Header({
           </span>
         </Link>
 
-        <div className={`header__actions${menuView !== undefined ? " header__actions--menu-view" : ""}`}>
+        <div
+          className={`header__actions${menuView !== undefined ? " header__actions--menu-view" : ""}`}
+        >
           {searchQuery !== undefined && onSearchQueryChange && (
             <input
               type="search"
@@ -145,7 +168,9 @@ export function Header({
               aria-label="Search menu items"
               placeholder="Search"
               value={searchQuery}
-              onChange={(event) => onSearchQueryChange(event.currentTarget.value)}
+              onChange={(event) =>
+                onSearchQueryChange(event.currentTarget.value)
+              }
             />
           )}
           {menuView !== undefined && onMenuViewChange && (
@@ -153,9 +178,13 @@ export function Header({
               className="header__category-select"
               aria-label="Menu category"
               value={currentSubcategoryId}
-              onChange={(event) => handleCategoryChange(event.currentTarget.value)}
+              onChange={(event) =>
+                handleCategoryChange(event.currentTarget.value)
+              }
             >
-              <option value="" disabled>Categories</option>
+              <option value="" disabled>
+                Categories
+              </option>
               {categories.map((category) => (
                 <optgroup key={category.id} label={category.name}>
                   {category.subCategories.map((subcategory) => (
@@ -189,6 +218,35 @@ export function Header({
             My Orders
           </Link>
           <DigitalLoungeHomeLink />
+          <Link
+            to={{
+              pathname: "/ai-order",
+            }}
+            className="icon-btn header__cart"
+            aria-label="Smart Order - Type or speak your order"
+            title="Smart Order"
+          >
+            <svg
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M9.5 3 11.5 8.5 17 10.5 11.5 12.5 9.5 18 7.5 12.5 2 10.5 7.5 8.5 9.5 3Z" />
+              <path d="M18 2v6M15 5h6" />
+              <path d="M19 14v8M15 18h8" />
+            </svg>
+
+            {/* <span className="ai-order-fab__text">
+              <strong>Smart Order</strong>
+              <small>Type or speak your order</small>
+            </span> */}
+          </Link>
           {!hideCartIcon && (
             <Link
               to="/cart"
@@ -205,12 +263,22 @@ export function Header({
       </header>
       {showCallWaiter && (
         <Link
-          to={{ pathname: "/call-waiter", search: callWaiterSearch ? `?${callWaiterSearch}` : "" }}
+          to={{
+            pathname: "/call-waiter",
+            search: callWaiterSearch ? `?${callWaiterSearch}` : "",
+          }}
           className="call-waiter-fab"
           aria-label="Call waiter for assistance"
         >
           <span className="call-waiter-fab__icon" aria-hidden="true">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+            >
               <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
               <path d="M10 21h4" />
             </svg>
@@ -221,6 +289,67 @@ export function Header({
           </span>
         </Link>
       )}
+      {/* <div className="ai-order-fab-group">
+        {showCallWaiter && (
+          <Link
+            to={{
+              pathname: "/call-waiter",
+              search: callWaiterSearch ? `?${callWaiterSearch}` : "",
+            }}
+            className="ai-order-fab"
+            aria-label="Call waiter for assistance"
+          >
+            <svg
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              aria-hidden="true"
+            >
+              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
+              <path d="M10 21h4" />
+            </svg>
+
+            <span className="ai-order-fab__text">
+              <strong>Call Waiter</strong>
+              <small>Need assistance?</small>
+            </span>
+          </Link>
+        )}
+
+        <Link
+          to={{
+            pathname: "/ai-order",
+            search: callWaiterSearch ? `?${callWaiterSearch}` : "",
+          }}
+          className="ai-order-fab"
+          aria-label="Smart Order - Type or speak your order"
+          title="Smart Order"
+        >
+          <svg
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M9.5 3 11.5 8.5 17 10.5 11.5 12.5 9.5 18 7.5 12.5 2 10.5 7.5 8.5 9.5 3Z" />
+            <path d="M18 2v6M15 5h6" />
+            <path d="M19 14v8M15 18h8" />
+          </svg>
+
+          <span className="ai-order-fab__text">
+            <strong>Smart Order</strong>
+            <small>Type or speak your order</small>
+          </span>
+        </Link>
+      </div> */}
     </>
   );
 }

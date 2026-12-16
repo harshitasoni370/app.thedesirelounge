@@ -8,6 +8,7 @@ interface ImportMetaEnv {
   readonly VITE_QR_CONTEXT_API_URL?: string;
   readonly VITE_IMAGE_BASE_URL?: string;
   readonly VITE_WEBSITE_DOMAIN?: string;
+  readonly VITE_AI_URL?: string;
 }
 
 interface ImportMeta {
