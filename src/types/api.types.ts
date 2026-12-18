@@ -141,18 +141,16 @@ export interface ApiEnvelope<T> {
 
 /* ------------------------------ Cart --------------------------------- */
 
-/**
- * POST /Cart/addcart — request shape matches the Postman collection
- * exactly: no session field; the cart works off companyId + branchId,
- * same as Category/SubCategory/MenuItem.
- */
-export interface AddCartRequest {
+/** POST /Cart/addcartbulk — adds one or more items to a guest cart. */
+export interface AddCartBulkRequest {
   companyId: string;
   branchId: string;
-  cartId?: string;
-  menuItemId: string;
-  quantity: number;
-  price?: number;
+  customerId: string | null;
+  cartId: string | null;
+  items: Array<{
+    menuItemId: string;
+    quantity: number;
+  }>;
 }
 
 /** DELETE /Cart/removeitem — confirmed request shape from Postman. */

@@ -44,6 +44,8 @@ export function buildOrderWhatsAppMessage(params: {
   guestName: string;
   mobile: string;
   countryCode: string;
+  orderType?: "dine-in" | "takeaway" | "home-delivery";
+  pickupTime?: string | null;
   table?: string;
   peopleCount?: string;
   email?: string;
@@ -57,6 +59,12 @@ export function buildOrderWhatsAppMessage(params: {
     `Guest: ${normalizeCustomerName("", "", params.guestName) || params.guestName.trim()}`,
     `Mobile: ${params.countryCode} ${params.mobile}`,
     params.email ? `Email: ${params.email}` : null,
+    params.orderType
+      ? `Order type: ${params.orderType === "home-delivery" ? "Home delivery" : params.orderType === "takeaway" ? "Takeaway" : "Dine-in"}`
+      : null,
+    params.orderType === "takeaway" && params.pickupTime
+      ? `Pickup time: ${params.pickupTime}`
+      : null,
     params.table ? `Table: ${params.table}` : null,
     params.peopleCount ? `Guests: ${params.peopleCount}` : null,
     `When: ${params.orderDateTime}`,
@@ -66,6 +74,54 @@ export function buildOrderWhatsAppMessage(params: {
       return `${item.qty} x ${name} — ${formatAED(item.price * item.qty)}`;
     }),
     `Total: ${formatAED(params.total)}`,
+  ].filter(Boolean);
+
+  return lines.join("\n");
+}
+
+export function buildPrivateExperienceWhatsAppMessage(params: {
+  enquiryId?: string | null;
+  restaurantName?: string;
+  guestName: string;
+  mobile: string;
+  countryCode: string;
+  email?: string;
+  eventType?: string;
+  packageName?: string;
+  eventDate?: string;
+  startTime?: string;
+  endTime?: string;
+  guestCount?: string;
+  locationType?: string;
+  eventAddress?: string;
+  mapsUrl?: string;
+  services?: string[];
+  budget?: string;
+  contactMethod?: string;
+  additionalRequirements?: string;
+}): string {
+  const lines = [
+    `New Private Experience Enquiry — ${params.restaurantName || "The Desire Lounge"}`,
+    params.enquiryId ? `Enquiry ID: ${params.enquiryId}` : null,
+    `Guest: ${normalizeCustomerName("", "", params.guestName) || params.guestName.trim()}`,
+    `Mobile: ${params.countryCode} ${params.mobile}`,
+    params.email ? `Email: ${params.email}` : null,
+    params.eventType ? `Event type: ${params.eventType}` : null,
+    params.packageName ? `Package: ${params.packageName}` : null,
+    params.eventDate ? `Event date: ${params.eventDate}` : null,
+    params.startTime
+      ? `Event time: ${params.startTime}${params.endTime ? `–${params.endTime}` : ""}`
+      : null,
+    params.guestCount ? `Guests: ${params.guestCount}` : null,
+    params.locationType ? `Location type: ${params.locationType}` : null,
+    params.eventAddress ? `Event address: ${params.eventAddress}` : null,
+    params.mapsUrl ? `Google Maps: ${params.mapsUrl}` : null,
+    params.services?.length ? `Services required: ${params.services.join(", ")}` : null,
+    params.budget ? `Estimated budget: ${params.budget}` : null,
+    params.contactMethod ? `Preferred contact method: ${params.contactMethod}` : null,
+    params.additionalRequirements
+      ? `Additional requirements: ${params.additionalRequirements}`
+      : null,
   ].filter(Boolean);
 
   return lines.join("\n");

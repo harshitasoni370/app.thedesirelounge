@@ -323,11 +323,7 @@ const SmartOrder = () => {
                 {error}
               </p>
             )}
-            {error && (
-              <p className="ai-message ai-message--error" role="alert">
-                {error}
-              </p>
-            )}
+            
           </div>
           <div
             ref={previewRef}

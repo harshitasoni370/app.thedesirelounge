@@ -48,6 +48,8 @@ import {
   getTimeZoneForCountry,
 } from "@/utils/countryCallingCodes";
 import { normalizeCustomerName } from "@/utils/customerName";
+import { getOrCreateDeviceId } from "@/utils/deviceId";
+import { hasQrFlowContext } from "@/api/axiosClient";
 import type { CheckoutInfo, CustomerAddress, GuestType, OrderType, PlacedOrder } from "@/types/cart.types";
 import { getDeliveryPolicy, isAddressServiceable } from "@/utils/deliveryPolicy";
 import type { PlaceOrderRequest, ReservationApiRecord } from "@/types/api.types";
@@ -62,12 +64,6 @@ import { checkDevice, selectReturningCustomer, selectDeviceId, selectCheckDevice
 const ORDER_KEY = "ff_last_order_v1";
 const RESERVATION_KEY = "ff_last_reservation_v1";
 const CHECKOUT_DRAFT_KEY = "ff_checkout_draft_v1";
-
-function isInvalidCartItemError(error: unknown): boolean {
-  return /invalid cart item|cart item not found|cart may be empty or invalid/i.test(
-    getOrderErrorMessage(error)
-  );
-}
 
 interface CheckoutDraft {
   guestType?: GuestType;
@@ -94,7 +90,7 @@ export function CheckoutPage() {
   const location = useLocation();
   const dispatch = useAppDispatch();
 
-  const { items, isCartReady, count, total, cartId, clearCart, rebuildServerCart, syncServerCart } = useCart();
+  const { items, isCartReady, count, total, clearCart, rebuildServerCart } = useCart();
   const {
     session,
     websiteConfig,
@@ -107,6 +103,8 @@ export function CheckoutPage() {
     token: customerAuthToken,
     isLoading: isCustomerAuthLoading,
   } = useCustomerAuth();
+  const qrTableSelected =
+    session.tableSelectedByQr === true && hasQrFlowContext();
   const { showToast } = useToast();
   const checkoutDraftKey = `${CHECKOUT_DRAFT_KEY}:${window.location.pathname}${window.location.search}`;
   const [checkoutDraft] = useState<CheckoutDraft | null>(() =>
@@ -116,7 +114,7 @@ export function CheckoutPage() {
   const returningFromDevice = useAppSelector(selectReturningCustomer);
   const deviceStatus = useAppSelector(selectCheckDeviceStatus);
   const storeDeviceId = useAppSelector(selectDeviceId);
-  const deviceId = storeDeviceId || ctxDeviceId || "";
+  const deviceId = storeDeviceId || ctxDeviceId || getOrCreateDeviceId(location.search);
   const [previousOrder] = useState<PlacedOrder | null>(() =>
     readLocal<PlacedOrder | null>(ORDER_KEY, null)
   );
@@ -145,7 +143,7 @@ export function CheckoutPage() {
   const isAuthOnly =
     p.checkoutParams.get("auth") === "login" && !p.isReservationCheckout;
   const isGuestCheckout = p.readParam("guest") === "true";
-  const guestCompanyId = p.reservationCompanyId || websiteConfig?.companyId || "";
+  const guestCompanyId = session.companyId || websiteConfig?.companyId || p.reservationCompanyId || "";
 
   const isReturningGuestFromUrl =
     [p.readParam("guestType"), p.readParam("customerType")].some((v) => v?.toLowerCase() === "returning") ||
@@ -325,23 +323,6 @@ export function CheckoutPage() {
     (orderType === "takeaway" && item.restrictedForTakeaway) ||
     (orderType === "home-delivery" && item.restrictedForDelivery)
   );
-
-  const previousOrderTypeRef = useRef<OrderType | null>(null);
-  useEffect(() => {
-    if (previousOrderTypeRef.current === null) {
-      previousOrderTypeRef.current = orderType;
-      return;
-    }
-    if (previousOrderTypeRef.current === orderType) return;
-    previousOrderTypeRef.current = orderType;
-
-    if (!items.length) return;
-    void syncServerCart()
-      .catch((error) => {
-        console.error("Could not revalidate cart for order type", error);
-        showToast("Could not revalidate your cart. Please review it before continuing.");
-      });
-  }, [items.length, orderType, showToast, syncServerCart]);
 
   // Returning-guest fields (normal Order flow)
   const [phoneReturn, setPhoneReturn] = useState(initialPhoneReturn);
@@ -635,7 +616,7 @@ export function CheckoutPage() {
     // Combined submit: reservation deep link said isReturning=true AND the
     // guest still has items in their cart → both APIs fire in this one
     // submit instead of only the reservation one.
-    const isCombinedSubmit = isReturningFromReservation && items.length > 0 && Boolean(cartId);
+    const isCombinedSubmit = isReturningFromReservation && items.length > 0;
     let guestCustomerId: string | null = null;
 
     if (p.isReservationCheckout) {
@@ -749,18 +730,10 @@ export function CheckoutPage() {
 
     let orderId: string | null = null;
     let orderNo: string | null = null;
-    let orderCartId: string | null = cartId;
+    let orderCartId: string | null = null;
 
     try {
-      let syncedCartId: string | null;
-      try {
-        syncedCartId = await syncServerCart();
-      } catch (syncError) {
-        if (!isInvalidCartItemError(syncError)) throw syncError;
-        syncedCartId = await rebuildServerCart();
-        if (!syncedCartId) throw syncError;
-        await syncServerCart();
-      }
+      const syncedCartId = await rebuildServerCart();
       if (!syncedCartId) {
         if (p.isReservationCheckout) {
           showToast("Reservation submitted successfully");
@@ -779,8 +752,8 @@ export function CheckoutPage() {
       }
       let customerId = resolvedCustomerId ?? signedInCustomer?.customerId ?? null;
       if (!signedInCustomer) {
-        if (!guestCompanyId || !deviceId) {
-          throw new Error("Guest order session is not ready. Please reopen the menu and try again.");
+        if (!guestCompanyId) {
+          throw new Error("Restaurant details are unavailable for guest checkout. Please return to the menu and try again.");
         }
         guestCustomerId ??= await createGuest({ companyId: guestCompanyId, deviceId });
         customerId = isGuestCheckout ? guestCustomerId : customerId ?? guestCustomerId;
@@ -801,19 +774,7 @@ export function CheckoutPage() {
         ...(checkout.orderType === "takeaway" && pickupTime ? { pickupTime } : {}),
         ...(checkout.orderType === "home-delivery" && addressId ? { addressId } : {}),
       };
-      let result;
-      try {
-        result = await placeOrderApi(orderPayload, signedInCustomer ? customerAuthToken : null);
-      } catch (error) {
-        if (!isInvalidCartItemError(error)) throw error;
-        const rebuiltCartId = await rebuildServerCart();
-        if (!rebuiltCartId) throw error;
-        orderCartId = rebuiltCartId;
-        result = await placeOrderApi(
-          { ...orderPayload, cartId: rebuiltCartId },
-          signedInCustomer ? customerAuthToken : null
-        );
-      }
+      const result = await placeOrderApi(orderPayload, signedInCustomer ? customerAuthToken : null);
 
       orderId = result.orderId;
       orderNo = result.orderNo;
@@ -876,6 +837,8 @@ export function CheckoutPage() {
         guestName: checkout.name || "Guest",
         mobile: checkout.phone,
         countryCode: checkout.countryCode,
+        orderType: checkout.orderType,
+        pickupTime: checkout.orderType === "takeaway" ? checkout.pickupTime : undefined,
         table: checkout.table,
         peopleCount: checkout.people,
         email: email.trim() || undefined,
@@ -968,7 +931,7 @@ export function CheckoutPage() {
         showToast("Please enter your full name");
         return;
       }
-      if (!p.isReservationCheckout && !isValidPhone(phone, countryCode, country)) {
+      if (!p.isReservationCheckout && !signedInCustomer?.customerId && !isValidPhone(phone, countryCode, country)) {
         showToast("Enter a valid mobile number");
         return;
       }
@@ -1035,7 +998,7 @@ export function CheckoutPage() {
     const resolvedPhone = phoneReturn.trim() || signedInCustomer?.mobile || "";
     const resolvedCountryCode = countryCode;
 
-    if (!isValidPhone(resolvedPhone, resolvedCountryCode, country)) {
+    if (!signedInCustomer?.customerId && !isValidPhone(resolvedPhone, resolvedCountryCode, country)) {
       const message = "Enter a valid mobile number to continue. Check or correct it below.";
       setLookupError(message);
       showToast(message);
@@ -1064,6 +1027,10 @@ export function CheckoutPage() {
     if (!p.isReservationCheckout && !p.isCallWaiterRequest && orderType === "home-delivery") {
       if (!deliveryAddress) {
         showToast("Select or add a delivery address");
+        return;
+      }
+      if (!deliveryAddress.serverAddressId || !isGuid(deliveryAddress.serverAddressId)) {
+        showToast("Save this address to your profile, then select it again before placing the delivery order");
         return;
       }
       if (!deliveryPolicy.serviceableAreas || deliveryPolicy.deliveryCharge == null) {
@@ -1245,6 +1212,9 @@ export function CheckoutPage() {
             customer={signedInCustomer}
             companyId={session.companyId || websiteConfig?.companyId || p.reservationCompanyId}
             branchId={session.branchId || websiteConfig?.branchId || p.reservationBranchId}
+            companyName={websiteConfig?.siteName || websiteConfig?.companyName || undefined}
+            companyPhone={websiteConfig?.phone}
+            companyCountryCode={websiteConfig?.countryCode || undefined}
             eventTypeId={p.urlEventTypeId || p.reservationModuleId}
             defaultCountryCode={websiteConfig?.countryCode || p.urlCountryCode}
             today={today}
@@ -1293,12 +1263,8 @@ export function CheckoutPage() {
                       id="guest-order-table"
                       className="form-select"
                       value={selectedTableId}
-                      disabled={tablesLoading || Boolean(session.tableId || p.readParam("tableId"))}
-                      required={
-                        orderType === "dine-in" &&
-                        !session.tableId &&
-                        !p.readParam("tableId")
-                      }
+                      disabled={tablesLoading || qrTableSelected}
+                      required={orderType === "dine-in" && !qrTableSelected}
                       onChange={(event) => handleTableChange(event.target.value)}
                     >
                       <option value="">
@@ -1313,7 +1279,7 @@ export function CheckoutPage() {
                         </option>
                       ))}
                     </select>
-                    {session.source === "qr" && (session.tableId || p.readParam("tableId")) && (
+                    {qrTableSelected && (
                       <p className="form-help">Table selected by QR cannot be changed.</p>
                     )}
                   </div>
@@ -1378,7 +1344,7 @@ export function CheckoutPage() {
                   isLiveSportsReservation={p.isLiveSportsReservation}
                   isReservationCheckout={p.isReservationCheckout}
                   showTableField={p.isReservationCheckout || orderType === "dine-in"}
-                  hideCustomerMobile={!p.isReservationCheckout && isReturningPhoneValid}
+                  hideCustomerMobile={Boolean(signedInCustomer?.customerId) || (!p.isReservationCheckout && isReturningPhoneValid)}
                   hideOrderDateTime={!p.isReservationCheckout}
                   reservationDate={reservationDate}
                   today={today}

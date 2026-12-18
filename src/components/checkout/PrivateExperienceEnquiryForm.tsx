@@ -1,9 +1,15 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { CountryCodeSelect } from "@/components/checkout/CountryCodeSelect";
 import type { CustomerProfile } from "@/api/customerAuth.api";
 import { getCountryCallingCode, type CountryCode } from "libphonenumber-js/max";
 import { getCountryForCallingCode } from "@/utils/countryCallingCodes";
 import { isValidPhone } from "@/utils/checkoutReservation";
+import { URLS } from "@/config/urls";
+import {
+  buildPrivateExperienceWhatsAppMessage,
+  notifyWhatsApp,
+} from "@/utils/whatsapp";
 import {
   fetchPrivateExperienceOptions,
   getPrivateExperienceErrorMessage,
@@ -15,6 +21,9 @@ interface Props {
   customer: CustomerProfile | null;
   companyId: string;
   branchId: string;
+  companyName?: string;
+  companyPhone?: string | null;
+  companyCountryCode?: string | null;
   eventTypeId: string;
   defaultCountryCode: string;
   today: string;
@@ -26,6 +35,9 @@ export function PrivateExperienceEnquiryForm({
   customer,
   companyId,
   branchId,
+  companyName,
+  companyPhone,
+  companyCountryCode,
   eventTypeId,
   defaultCountryCode,
   today,
@@ -62,7 +74,49 @@ export function PrivateExperienceEnquiryForm({
   const [reference, setReference] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const successRef = useRef<HTMLElement>(null);
   const countryCode = `+${getCountryCallingCode(country)}`;
+  const whatsappCountryCode = companyCountryCode || defaultCountryCode || "+971";
+  const fallbackWhatsAppPhone = new URL(URLS.contact.whatsapp).pathname.replace(/\D/g, "");
+  const contactPhone = companyPhone || fallbackWhatsAppPhone;
+  const contactPhoneDigits = contactPhone.replace(/\D/g, "");
+  const contactCountryDigits = whatsappCountryCode.replace(/\D/g, "");
+  const internationalContactPhone = contactPhone.trim().startsWith("+")
+    ? `+${contactPhoneDigits}`
+    : contactCountryDigits && contactPhoneDigits.startsWith(contactCountryDigits)
+      ? `+${contactPhoneDigits}`
+      : `+${contactCountryDigits}${contactPhoneDigits.replace(/^0/, "")}`;
+
+  const buildEnquiryMessage = (enquiryId?: string | null) =>
+    buildPrivateExperienceWhatsAppMessage({
+      enquiryId,
+      restaurantName: companyName,
+      guestName: name,
+      mobile,
+      countryCode,
+      email: email.trim() || undefined,
+      eventType: initialEventType || undefined,
+      packageName: packageName.trim() || undefined,
+      eventDate,
+      startTime,
+      endTime: endTime || undefined,
+      guestCount,
+      locationType: options?.locationTypes.find((option) => option.id === locationTypeId)?.name,
+      eventAddress: eventAddress.trim(),
+      mapsUrl: mapsUrl.trim() || undefined,
+      services: services
+        .map((serviceId) => options?.services.find((option) => option.id === serviceId)?.name)
+        .filter((service): service is string => Boolean(service)),
+      budget: options?.budgets.find((option) => option.id === budgetId)?.name,
+      contactMethod: options?.contactMethods.find((option) => option.id === contactMethodId)?.name,
+      additionalRequirements: additionalRequirements.trim() || undefined,
+    });
+
+  useEffect(() => {
+    if (submitted) {
+      successRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [submitted]);
 
   useEffect(() => {
     if (!companyId || !branchId) {
@@ -142,6 +196,11 @@ export function PrivateExperienceEnquiryForm({
       });
       setReference(result.reference || "");
       setNotice("We have received your private experience request. Our team will review it and contact you shortly.");
+      notifyWhatsApp(
+        buildEnquiryMessage(result.reference),
+        contactPhone,
+        whatsappCountryCode,
+      );
       setSubmitted(true);
     } catch (submitError: unknown) {
       console.error("Could not submit private experience booking", submitError);
@@ -161,11 +220,62 @@ export function PrivateExperienceEnquiryForm({
 
   if (submitted) {
     return (
-      <section className="form-panel private-experience-form private-experience-success" role="status">
-        <h2>Thank You for Your Enquiry!</h2>
-        <p>{notice || "We have received your private experience request. Our team will review it and contact you shortly."}</p>
-        {reference && <p><strong>Enquiry reference:</strong> {reference}</p>}
-        <p><strong>Status:</strong> Submitted</p>
+      <section
+        ref={successRef}
+        className="private-experience-success"
+        role="status"
+        aria-labelledby="private-experience-success-title"
+      >
+        <span className="private-experience-success__icon" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none">
+            <path d="m8 16.5 5.2 5.2L24.5 10" />
+          </svg>
+        </span>
+        <p className="private-experience-success__eyebrow">Enquiry received</p>
+        <h2 id="private-experience-success-title">
+          Thank you{name.trim() ? `, ${name.trim().split(/\s+/)[0]}` : ""}!
+        </h2>
+        <p className="private-experience-success__lead">
+          {notice || "Our events team has received your private experience request."}
+        </p>
+
+        <div className="private-experience-success__details">
+          <div>
+            <span>Request status</span>
+            <strong><i aria-hidden="true" />Submitted</strong>
+          </div>
+          <div>
+            <span>Enquiry ID</span>
+            <strong className="private-experience-success__reference">
+              {reference || "Not returned by the booking system"}
+            </strong>
+          </div>
+        </div>
+
+        <div className="private-experience-success__contact">
+          <div className="private-experience-success__contact-copy">
+            <span>Contact the restaurant</span>
+            <a href={`tel:${internationalContactPhone}`}>{internationalContactPhone}</a>
+          </div>
+          <button
+            type="button"
+            className="btn btn-outline private-experience-success__whatsapp"
+            onClick={() => notifyWhatsApp(buildEnquiryMessage(reference), contactPhone, whatsappCountryCode)}
+          >
+            View enquiry on WhatsApp
+          </button>
+        </div>
+
+        <div className="private-experience-success__next">
+          <span>What happens next</span>
+          <p>Our team will review your requirements and contact you to discuss availability and details.</p>
+        </div>
+        <p className="private-experience-success__note">
+          This enquiry is not a confirmed booking. Your event is subject to availability and management approval.
+        </p>
+        <Link to="/categories" className="btn btn-primary private-experience-success__link">
+          Explore the menu
+        </Link>
       </section>
     );
   }
@@ -191,6 +301,7 @@ export function PrivateExperienceEnquiryForm({
             id="private-customer-name"
             className="form-input"
             autoComplete="name"
+            placeholder="Enter your name"
             value={name}
             onChange={(event) => setName(event.target.value)}
             required
@@ -207,6 +318,7 @@ export function PrivateExperienceEnquiryForm({
               type="tel"
               inputMode="numeric"
               autoComplete="tel-national"
+              placeholder="Enter your mobile number"
               value={mobile}
               onChange={(event) => setMobile(event.target.value.replace(/\D/g, ""))}
               maxLength={15}
@@ -222,6 +334,7 @@ export function PrivateExperienceEnquiryForm({
             className="form-input"
             type="email"
             autoComplete="email"
+            placeholder="Enter your email address"
             value={email}
             onChange={(event) => setEmail(event.target.value)}
           />
@@ -263,6 +376,7 @@ export function PrivateExperienceEnquiryForm({
             id="private-event-address"
             className="form-input private-experience-form__textarea"
             value={eventAddress}
+            placeholder="Enter the address where the event will take place"
             onChange={(event) => setEventAddress(event.target.value)}
             required
           />
@@ -289,6 +403,7 @@ export function PrivateExperienceEnquiryForm({
             type="date"
             min={today}
             value={eventDate}
+            placeholder="DD/MM/YYYY"
             onChange={(event) => setEventDate(event.target.value)}
             required
           />
@@ -301,6 +416,7 @@ export function PrivateExperienceEnquiryForm({
             className="form-input"
             type="time"
             value={startTime}
+            placeholder="HH:MM"
             onChange={(event) => setStartTime(event.target.value)}
             required
           />
@@ -313,6 +429,7 @@ export function PrivateExperienceEnquiryForm({
             className="form-input"
             type="time"
             value={endTime}
+            placeholder="HH:MM"
             onChange={(event) => setEndTime(event.target.value)}
           />
         </div>
@@ -326,6 +443,7 @@ export function PrivateExperienceEnquiryForm({
             min="1"
             step="1"
             value={guestCount}
+            placeholder="0"
             onChange={(event) => setGuestCount(event.target.value)}
             required
           />
@@ -351,6 +469,7 @@ export function PrivateExperienceEnquiryForm({
             id="private-package-name"
             className="form-input"
             value={packageName}
+            placeholder="Enter the name of the package you are interested in"
             onChange={(event) => setPackageName(event.target.value)}
           />
         </div>
@@ -393,6 +512,7 @@ export function PrivateExperienceEnquiryForm({
                 type="radio"
                 name="private-contact-method"
                 value={method.id}
+                placeholder="Select contact method"
                 checked={contactMethodId === method.id}
                 onChange={(event) => setContactMethodId(event.target.value)}
                 disabled={loadingOptions || !options}
@@ -410,6 +530,7 @@ export function PrivateExperienceEnquiryForm({
           checked={termsAccepted}
           onChange={(event) => setTermsAccepted(event.target.checked)}
           required
+          placeholder="You must accept the terms and conditions to submit this enquiry"
         />
         <span>
           I understand that this is an enquiry and not a confirmed booking. All services are subject

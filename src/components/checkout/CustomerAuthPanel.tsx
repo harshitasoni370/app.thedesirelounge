@@ -10,6 +10,7 @@ import { getCustomerAuthErrorMessage } from "@/api/customerAuth.api";
 import { getCountryCallingCode, type CountryCode } from "libphonenumber-js/max";
 import { getCountryForCallingCode } from "@/utils/countryCallingCodes";
 import { isValidDob, isValidPhone } from "@/utils/checkoutReservation";
+import { hasQrFlowContext } from "@/api/axiosClient";
 
 const GOOGLE_IDENTITY_SCRIPT = "https://accounts.google.com/gsi/client";
 const GOOGLE_CLIENT_ID =
@@ -116,7 +117,8 @@ export function CustomerAuthPanel() {
   }, [websiteConfig?.countryCode]);
   const countryCode = `+${getCountryCallingCode(country)}`;
   const branchId = session.branchId || websiteConfig?.branchId;
-  const qrTableLocked = session.source === "qr";
+  const qrTableLocked =
+    session.tableSelectedByQr === true && hasQrFlowContext();
   const matchingSessionTable = findMatchingTable(
     tables,
     session.tableId || "",

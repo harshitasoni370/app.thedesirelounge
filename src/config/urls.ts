@@ -16,23 +16,18 @@ const waiterApiUrl = import.meta.env.DEV
   ? (import.meta.env.VITE_WAITER_API_PROXY_BASE || "/waiter-api").replace(/\/+$/, "")
   : waiterApiBase;
 
-// Use Vite's same-origin proxy during local development to avoid browser CORS.
-const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? "/api" : defaults.apiBaseUrl);
+const apiBaseUrl = (
+  import.meta.env.VITE_API_BASE_URL || defaults.apiBaseUrl
+).replace(/\/+$/, "");
 console.log("API Base URL:", apiBaseUrl, "Waiter API URL:", waiterApiUrl, "Environment:", environment);
 console.log("AI URL:", import.meta.env.VITE_AI_URL,import.meta.env.VITE_API_BASE_URL);
 
 export const URLS = {
   api: {
     base: apiBaseUrl,
-    websiteByDomain: import.meta.env.DEV
-      ? "/api/WebsiteUrl/by-domain"
-      : `${defaults.apiBaseUrl}/WebsiteUrl/by-domain`,
-    qrContext: import.meta.env.DEV
-      ? "/api/QR/qrcontext"
-      : import.meta.env.VITE_QR_CONTEXT_API_URL || `${apiBaseUrl}/QR/qrcontext`,
-    checkDevice: import.meta.env.DEV
-      ? "/api/QR/checkDevice"
-      : import.meta.env.VITE_CHECK_DEVICE_API_URL || `${apiBaseUrl}/QR/checkDevice`,
+    websiteByDomain: `${apiBaseUrl}/WebsiteUrl/by-domain`,
+    qrContext: import.meta.env.VITE_QR_CONTEXT_API_URL || `${apiBaseUrl}/QR/qrcontext`,
+    checkDevice: import.meta.env.VITE_CHECK_DEVICE_API_URL || `${apiBaseUrl}/QR/checkDevice`,
     waiterBase: waiterApiUrl,
     imageBase: import.meta.env.VITE_IMAGE_BASE_URL || defaults.imageBaseUrl,
     orderByText:`${import.meta.env.VITE_AI_URL}/text`,

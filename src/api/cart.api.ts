@@ -1,12 +1,16 @@
 import { api, getTableSessionId } from "./axiosClient";
-import { assertApiSuccess, extractCartId, extractCartItemId, extractCartItems } from "./normalize";
-import type { AddCartRequest, RemoveCartItemRequest, UpdateCartQuantityRequest } from "@/types/api.types";
+import { assertApiSuccess, extractCartId, extractCartItems } from "./normalize";
+import type { AddCartBulkRequest, RemoveCartItemRequest, UpdateCartQuantityRequest } from "@/types/api.types";
 import type { CartItem } from "@/types/cart.types";
 
-export interface AddCartResult {
+export interface AddCartBulkItemResult {
+  cartItemId: string;
+  menuItemId: string;
+}
+
+export interface AddCartBulkResult {
   cartId: string | null;
-  /** The line's own id, if the API returned one for this specific item — used later for remove/update calls. */
-  cartItemId: string | null;
+  items: AddCartBulkItemResult[];
 }
 
 export function getCartMutationErrorMessage(error: unknown): string {
@@ -28,43 +32,39 @@ export function getCartMutationErrorMessage(error: unknown): string {
   return "Could not add this item to your cart. Please try again.";
 }
 
-/**
- * POST /Cart/addcart
- *
- * Adds one menu item to the guest's cart, creating the cart itself on
- * the first call. The first request omits cartId; subsequent requests
- * send the cartId returned by the server.
- * Confirmed response shape: { id, status, message, type, data: { cartId, cartItemId } }.
- * Falls back to extractCartItems (matching this menuItemId in an
- * `items` array) only if a deployment ever returns that shape instead.
- */
-export async function addCartItem(params: {
-  companyId: string;
-  branchId: string;
-  cartId: string | null;
-  menuItemId: string;
-  quantity: number;
-  price?: number;
-}): Promise<AddCartResult> {
-  const { cartId: requestCartId, ...cartParams } = params;
-  // QR flow: Table-Session-Id header jaa raha hai => cartId NAHI bhejna (server session se cart resolve karta hai).
-  // Direct flow: header nahi jaata => cartId bhejna (agar pehle se hai).
-  const sendsTableSession = Boolean(getTableSessionId());
-  const payload: AddCartRequest =
-    requestCartId && !sendsTableSession ? { ...cartParams, cartId: requestCartId } : cartParams;
-  const res = await api({ method: "post", url: "/Cart/addcart", data: payload });
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+function extractAddedCartItems(payload: unknown): AddCartBulkItemResult[] {
+  const data = asRecord(asRecord(payload)?.data);
+  const records = data?.items;
+  if (!Array.isArray(records)) return [];
+
+  return records.flatMap((record): AddCartBulkItemResult[] => {
+    const item = asRecord(record);
+    const cartItemId = item?.cartItemId ?? item?.uidCartItemId;
+    const menuItemId = item?.menuItemId ?? item?.uidMenuItemId;
+    return typeof cartItemId === "string" && cartItemId &&
+      typeof menuItemId === "string" && menuItemId
+      ? [{ cartItemId, menuItemId }]
+      : [];
+  });
+}
+
+/** POST /Cart/addcartbulk */
+export async function addCartItemsBulk(payload: AddCartBulkRequest): Promise<AddCartBulkResult> {
+  const body: AddCartBulkRequest = {
+    ...payload,
+    cartId: getTableSessionId() ? null : payload.cartId,
+  };
+  const res = await api({ method: "post", url: "/Cart/addcartbulk", data: body });
   assertApiSuccess(res.data);
 
   const cartId = extractCartId(res.data);
-  let cartItemId = extractCartItemId(res.data);
-  if (!cartItemId) {
-    const items = extractCartItems(res.data);
-    cartItemId = items.find((item) =>
-      item.id === params.menuItemId && (params.price == null || item.price === params.price)
-    )?.cartItemId ?? null;
-  }
-
-  return { cartId, cartItemId };
+  return { cartId, items: extractAddedCartItems(res.data) };
 }
 
 /** DELETE /Cart/removeitem */

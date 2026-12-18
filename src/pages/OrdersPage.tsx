@@ -108,7 +108,7 @@ export function OrdersPage() {
               ? "We could not verify your customer profile. Please sign in again."
               : mobile
               ? "We could not find your customer profile. Please try again shortly."
-              : "Place an order or scan your table QR to view your orders."
+              : "Place an order or sign in to view your orders."
           );
           setOrders([]);
           return;

@@ -93,11 +93,10 @@ values in `src/config/urls.ts`; do not edit endpoint strings across pages.
 ## Delivery checkout configuration
 
 The checkout reads `serviceableAreas` and `deliveryCharge` from the
-website-by-domain response. For a single-tenant deployment that does not
-return those settings yet, configure `VITE_DELIVERY_AREAS` as a comma-separated
-list and `VITE_DELIVERY_CHARGE` as the flat AED fee. Delivery submission stays
-disabled if either value is missing. Saved customer addresses currently live
-in browser storage until customer-address API endpoints are available.
+website-by-domain response, with `VITE_DELIVERY_AREAS` and
+`VITE_DELIVERY_CHARGE` as deployment fallbacks. This tenant defaults to Dubai
+with a zero AED delivery fee when those settings are absent. A saved profile
+address is still required to submit a home-delivery order.
 
 ## API integration — matches the `RestaurantOS_UAT` Postman collection
 
@@ -109,7 +108,7 @@ collection (method, path, and payload shape).
 | `/Category/GetCategory` | POST | Body: `{ companyId, branchId, dayOfWeek: null, time: null }`. Always returns the **full list** of categories for that company/branch. |
 | `/SubCategory/GetSubCategory` | POST | Body: `{ categoryId: "<uidCategoryId>", subcategoryId: null, branchId, dayOfWeek: null, time: null }`. Returns that category's subcategories. |
 | `/MenuItem/GetMenuItem` | POST | Body: `{ subcategoryId, branchId, dayOfWeek, time }`. Returns that subcategory's items. `dayOfWeek` is a **number** (0=Sunday…6=Saturday) when used. |
-| `/Cart/addcart` | POST | Body: `{ companyId, branchId, menuItemId, quantity }`, matching the collection exactly. |
+| `/Cart/addcartbulk` | POST | Body: `{ companyId, branchId, customerId, cartId, items: [{ menuItemId, quantity }] }`. Returns the cart ID and each added cart-item ID. |
 | `/Cart/removeitem` | DELETE | Body: `{ cartId, cartItemId }`. |
 | `/Cart/updatequantity` | PUT | Body: `{ cartId, cartItemId, quantity }`. |
 | `/Cart/getcartitems/{cartId}` | GET | Re-hydrates the cart on page load. |

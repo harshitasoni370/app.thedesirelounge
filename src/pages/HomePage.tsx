@@ -64,7 +64,7 @@ export function HomePage() {
               {websiteConfig.address && <span>{websiteConfig.address}</span>}
               {websiteConfig.phone && phoneNumber && (
                 <a href={`tel:${phoneNumber}`}>
-                  {websiteConfig.countryCode ? `${websiteConfig.countryCode} ` : ""}
+                  {/* {websiteConfig.countryCode ? `${websiteConfig.countryCode} ` : ""} */}
                   {websiteConfig.phone}
                 </a>
               )}

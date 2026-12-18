@@ -11,7 +11,6 @@ import { ConfirmPage } from "@/pages/ConfirmPage";
 import { OrdersPage } from "@/pages/OrdersPage";
 import { ProfilePage } from "@/pages/ProfilePage";
 import { OffersPage } from "@/pages/OffersPage";
-import { CallWaiterPage } from "@/pages/CallWaiterPage";
 import { PayBillPage } from "@/pages/PayBillPage";
 import { AFSPaymentDemoPage } from "@/pages/AFSPaymentDemoPage";
 import { MyPaymentsPage } from "@/pages/MyPaymentsPage";
@@ -38,6 +37,9 @@ export function AppRoutes() {
   const hasQrParams = Boolean(
     resolveParam(params, "type") ||
       resolveParam(params, "tableCode") ||
+      resolveParam(params, "tableNumber") ||
+      resolveParam(params, "tableNo") ||
+      resolveParam(params, "tableName") ||
       resolveParam(params, "location") ||
       resolveParam(params, "name") ||
       resolveParam(params, "resturant") ||
@@ -76,7 +78,7 @@ export function AppRoutes() {
       <Route path="/orders" element={<OrdersPage />} />
       <Route path="/profile" element={<ProfilePage />} />
       <Route path="/offers" element={<OffersPage />} />
-      <Route path="/call-waiter" element={<CallWaiterPage />} />
+      <Route path="/call-waiter" element={<Navigate to={`/categories${location.search}`} replace />} />
       <Route path="/pay-bill" element={<PayBillPage />} />
       <Route path="/afs-payment-demo" element={<AFSPaymentDemoPage />} />
       <Route path="/payments" element={<MyPaymentsPage />} />

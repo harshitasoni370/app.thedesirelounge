@@ -150,9 +150,24 @@ function findEnquiryReference(payload: unknown, depth = 0): string | null {
     "referenceId",
     "enquiryId",
     "bookingId",
+    "privateExperienceEnquiryId",
+    "privateExperienceBookingId",
+    "uidEnquiryId",
+    "uidBookingId",
   );
   if (reference) return reference;
-  for (const key of ["data", "result", "enquiry", "booking"]) {
+  if (depth > 0) {
+    const id = getString(record, "id", "uid");
+    if (id && !/^0+$/.test(id)) return id;
+  }
+  for (const key of [
+    "data",
+    "result",
+    "enquiry",
+    "booking",
+    "privateExperienceEnquiry",
+    "privateExperienceBooking",
+  ]) {
     const nested = getValue(record, key);
     const nestedReference = findEnquiryReference(nested, depth + 1);
     if (nestedReference) return nestedReference;

@@ -5,6 +5,8 @@ export interface DeliveryPolicy {
 
 const AREA_KEYS = ["serviceableAreas", "serviceAreas", "deliveryAreas", "deliveryEmirates", "serviceableEmirates"];
 const CHARGE_KEYS = ["deliveryCharge", "deliveryFee", "deliveryCharges", "decDeliveryCharge"];
+const DEFAULT_SERVICEABLE_AREAS = ["Dubai"];
+const DEFAULT_DELIVERY_CHARGE = 0;
 
 function findValue(source: unknown, keys: string[], depth = 0): unknown {
   if (!source || typeof source !== "object" || depth > 8) return undefined;
@@ -43,14 +45,19 @@ function normalizeAreas(value: unknown): string[] | null {
 }
 
 export function getDeliveryPolicy(config: unknown): DeliveryPolicy {
-  const rawAreas = normalizeAreas(findValue(config, AREA_KEYS.map((key) => key.toLowerCase()))) ||
-    normalizeAreas(import.meta.env.VITE_DELIVERY_AREAS);
+  const configuredAreas =
+    normalizeAreas(findValue(config, AREA_KEYS.map((key) => key.toLowerCase()))) ||
+    normalizeAreas(import.meta.env.VITE_DELIVERY_AREAS) ||
+    [];
+  const rawAreas = [...new Set([...configuredAreas, ...DEFAULT_SERVICEABLE_AREAS])];
   const configCharge = findValue(config, CHARGE_KEYS.map((key) => key.toLowerCase()));
   const rawCharge = configCharge == null || configCharge === "" ? import.meta.env.VITE_DELIVERY_CHARGE : configCharge;
   const charge = typeof rawCharge === "number" ? rawCharge : Number(rawCharge);
   return {
     serviceableAreas: rawAreas,
-    deliveryCharge: rawCharge != null && Number.isFinite(charge) && charge >= 0 ? charge : null,
+    deliveryCharge: rawCharge == null
+      ? DEFAULT_DELIVERY_CHARGE
+      : Number.isFinite(charge) && charge >= 0 ? charge : null,
   };
 }
 
