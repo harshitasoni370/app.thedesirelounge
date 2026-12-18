@@ -16,9 +16,10 @@ const waiterApiUrl = import.meta.env.DEV
   ? (import.meta.env.VITE_WAITER_API_PROXY_BASE || "/waiter-api").replace(/\/+$/, "")
   : waiterApiBase;
 
-const apiBaseUrl = import.meta.env.DEV
-  ? "/api"
-  : import.meta.env.VITE_API_BASE_URL || defaults.apiBaseUrl;
+// Use Vite's same-origin proxy during local development to avoid browser CORS.
+const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? "/api" : defaults.apiBaseUrl);
+console.log("API Base URL:", apiBaseUrl, "Waiter API URL:", waiterApiUrl, "Environment:", environment);
+console.log("AI URL:", import.meta.env.VITE_AI_URL,import.meta.env.VITE_API_BASE_URL);
 
 export const URLS = {
   api: {
@@ -34,6 +35,8 @@ export const URLS = {
       : import.meta.env.VITE_CHECK_DEVICE_API_URL || `${apiBaseUrl}/QR/checkDevice`,
     waiterBase: waiterApiUrl,
     imageBase: import.meta.env.VITE_IMAGE_BASE_URL || defaults.imageBaseUrl,
+    orderByText:`${import.meta.env.VITE_AI_URL}/text`,
+    orderByVoice:`${import.meta.env.VITE_AI_URL}/voice`,
   },
   assets: {
     logo: `${import.meta.env.VITE_IMAGE_BASE_URL || defaults.imageBaseUrl}/DES/Image/Logo/logo.webp`,

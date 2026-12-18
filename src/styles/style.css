@@ -463,7 +463,7 @@ a.chip {
 }
 
 .call-waiter-fab {
-  position: fixed;
+  position: absolute;
   right: max(1rem, calc((100vw - 1440px) / 2 + 1.5rem));
   bottom: max(1rem, env(safe-area-inset-bottom));
   z-index: 45;
