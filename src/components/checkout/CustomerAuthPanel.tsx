@@ -21,6 +21,12 @@ interface GoogleCredentialResponse {
   credential?: string;
 }
 
+interface GooglePromptNotification {
+  isNotDisplayed: () => boolean;
+  isSkippedMoment: () => boolean;
+  isDismissedMoment: () => boolean;
+}
+
 interface GoogleIdentityServices {
   accounts: {
     id: {
@@ -28,16 +34,7 @@ interface GoogleIdentityServices {
         client_id: string;
         callback: (response: GoogleCredentialResponse) => void;
       }) => void;
-      renderButton: (
-        parent: HTMLElement,
-        options: {
-        theme: "filled_black";
-          size: "large";
-          text: "continue_with";
-          shape: "rectangular";
-          width: number;
-        },
-      ) => void;
+      prompt: (notificationCallback?: (notification: GooglePromptNotification) => void) => void;
     };
   };
 }
@@ -97,7 +94,6 @@ export function CustomerAuthPanel() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState({ existing: "", registration: "" });
   const [googleAuthError, setGoogleAuthError] = useState("");
-  const googleButtonRef = useRef<HTMLDivElement>(null);
   const googleSignInInProgress = useRef(false);
   const error = isRegistration ? errors.registration : errors.existing;
   const setError = (message: string) => {
@@ -258,12 +254,9 @@ export function CustomerAuthPanel() {
   useEffect(() => {
     if (otpSent) return;
 
-    const button = googleButtonRef.current;
-    if (!button) return;
-
     let active = true;
     const googleWindow = window as GoogleWindow;
-    const renderGoogleButton = () => {
+    const initializeGoogleSignIn = () => {
       if (!active) return;
       const google = googleWindow.google;
       if (!google) {
@@ -282,14 +275,6 @@ export function CustomerAuthPanel() {
           void handleGoogleCredential(response.credential);
         },
       });
-      button.replaceChildren();
-      google.accounts.id.renderButton(button, {
-        theme: "filled_black",
-        size: "large",
-        text: "continue_with",
-        shape: "rectangular",
-        width: Math.min(button.clientWidth || 320, 400),
-      });
     };
     const handleScriptError = () => {
       if (active) setGoogleAuthError("Google sign-in could not be loaded. Please try again.");
@@ -299,7 +284,7 @@ export function CustomerAuthPanel() {
       `script[src="${GOOGLE_IDENTITY_SCRIPT}"]`
     );
     if (googleWindow.google) {
-      renderGoogleButton();
+      initializeGoogleSignIn();
     } else {
       if (!script) {
         script = document.createElement("script");
@@ -307,18 +292,36 @@ export function CustomerAuthPanel() {
         script.async = true;
         script.defer = true;
       }
-      script.addEventListener("load", renderGoogleButton);
+      script.addEventListener("load", initializeGoogleSignIn);
       script.addEventListener("error", handleScriptError);
       if (!script.isConnected) document.head.appendChild(script);
     }
 
     return () => {
       active = false;
-      script?.removeEventListener("load", renderGoogleButton);
+      script?.removeEventListener("load", initializeGoogleSignIn);
       script?.removeEventListener("error", handleScriptError);
-      button.replaceChildren();
     };
   }, [handleGoogleCredential, otpSent]);
+
+  const handleGoogleSignIn = () => {
+    const google = (window as GoogleWindow).google;
+    if (!google) {
+      setGoogleAuthError("Google sign-in is unavailable. Please try again later.");
+      return;
+    }
+
+    setGoogleAuthError("");
+    setIsSubmitting(true);
+    google.accounts.id.prompt((notification) => {
+      if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
+        setGoogleAuthError("Google sign-in could not be opened. Please try again or use mobile sign-in.");
+        setIsSubmitting(false);
+      } else if (notification.isDismissedMoment()) {
+        setIsSubmitting(false);
+      }
+    });
+  };
 
   const handleSendOtp = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -625,11 +628,20 @@ export function CustomerAuthPanel() {
         {!otpSent && (
           <div className="customer-auth-panel__google">
             <div className="customer-auth-panel__google-divider"><span>or continue with</span></div>
-            <div
-              ref={googleButtonRef}
-              className={`customer-auth-panel__google-button${isSubmitting ? " is-disabled" : ""}`}
-              aria-disabled={isSubmitting}
-            />
+            <button
+              type="button"
+              className="btn btn-primary customer-auth-panel__google-button"
+              onClick={handleGoogleSignIn}
+              disabled={isSubmitting}
+            >
+              <svg viewBox="0 0 48 48" aria-hidden="true">
+                <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z" />
+                <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.76 7.18l7.73 6C44.42 38.02 46.98 31.84 46.98 24.55Z" />
+                <path fill="#FBBC05" d="M10.53 28.59a14.4 14.4 0 0 1 0-9.18l-7.98-6.19a23.9 23.9 0 0 0 0 21.56l7.98-6.19Z" />
+                <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.91-5.8l-7.73-6c-2.14 1.44-4.89 2.3-8.18 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z" />
+              </svg>
+              {isSubmitting ? "Connecting to Google…" : "Continue with Google"}
+            </button>
             {googleAuthError && <p className="checkout-inline-error" role="alert">{googleAuthError}</p>}
           </div>
         )}

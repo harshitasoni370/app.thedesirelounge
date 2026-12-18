@@ -9,33 +9,35 @@ import type { CartItem } from "@/types/cart.types";
  * NOTE: Koi backend "send WhatsApp message" API is repo/collection me nahi
  * hai (sirf checkDevice/order/reservation APIs hain), isliye ye function
  * `wa.me` deep link approach use karta hai — jo already `URLS.contact`
- * config me define hai. Order ya reservation confirm hote hi ye ek naya tab
- * kholta hai jisme WhatsApp chat pre-filled message ke saath open ho jaati
- * hai. Agar future me koi dedicated WhatsApp-send API mile to is function ke
- * andar hi replace kiya ja sakta hai — baaki app is function ko as-is call
- * karta rahega.
+ * config me define hai. iPhone/iPad par same tab me navigate karta hai,
+ * kyunki Safari async flow ke baad `window.open` ko block kar sakta hai.
+ * Baaki browsers par pre-filled WhatsApp chat ek naye tab me khulti hai.
  */
 export function notifyWhatsApp(
   message: string,
   phone?: string | null,
   countryCode?: string | null,
 ): void {
-  try {
-    const phoneDigits = phone?.replace(/\D/g, "");
-    const countryDigits = countryCode?.replace(/\D/g, "") || "";
-    const number = phoneDigits
-      ? phoneDigits.startsWith(countryDigits) && countryDigits
-        ? phoneDigits
-        : `${countryDigits}${phoneDigits}`
-      : null;
-    const url = number
-      ? `https://wa.me/${number}?text=${encodeURIComponent(message)}`
-      : URLS.contact.whatsappBooking(message);
-    window.open(url, "_blank", "noopener,noreferrer");
-  } catch {
-    // Popup blocked ya window unavailable (e.g. SSR) — silently ignore,
-    // is se order/reservation flow fail nahi hona chahiye.
+  const phoneDigits = phone?.replace(/\D/g, "");
+  const countryDigits = countryCode?.replace(/\D/g, "") || "";
+  const number = phoneDigits
+    ? phoneDigits.startsWith(countryDigits) && countryDigits
+      ? phoneDigits
+      : `${countryDigits}${phoneDigits}`
+    : null;
+  const url = number
+    ? `https://wa.me/${number}?text=${encodeURIComponent(message)}`
+    : URLS.contact.whatsappBooking(message);
+
+  const isIOS =
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (isIOS) {
+    window.setTimeout(() => window.location.assign(url), 0);
+    return;
   }
+
+  window.open(url, "_blank", "noopener,noreferrer");
 }
 
 export function buildOrderWhatsAppMessage(params: {
