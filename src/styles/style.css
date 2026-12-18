@@ -964,7 +964,7 @@ a.chip {
   width: 100%;
   max-width: 400px;
   overflow: hidden;
-  min-height: 48px;
+  height: 48px;
   border: 1px solid var(--border);
   border-radius: var(--radius-btn);
   background: linear-gradient(135deg, rgba(217, 102, 20, 0.12), var(--bg-elevated) 48%);
@@ -985,9 +985,14 @@ a.chip {
 
 .customer-auth-panel__guest {
   width: 100%;
-  min-height: 48px;
+  height: 48px;
   margin: 0;
   padding: 0 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-btn);
+  background: linear-gradient(135deg, rgba(217, 102, 20, 0.12), var(--bg-elevated) 48%);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  transition: border-color var(--transition), box-shadow var(--transition);
 }
 
 .customer-auth-panel__guest:disabled {
