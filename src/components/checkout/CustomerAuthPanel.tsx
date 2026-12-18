@@ -262,6 +262,8 @@ export function CustomerAuthPanel() {
     if (!button) return;
 
     let active = true;
+    let resizeFrame = 0;
+    let lastWidth = 0;
     const googleWindow = window as GoogleWindow;
     const renderGoogleButton = () => {
       if (!active) return;
@@ -282,15 +284,28 @@ export function CustomerAuthPanel() {
           void handleGoogleCredential(response.credential);
         },
       });
+      const width = Math.min(button.clientWidth || 320, 400);
+      if (lastWidth === width) return;
+      lastWidth = width;
       button.replaceChildren();
       google.accounts.id.renderButton(button, {
         theme: "filled_black",
         size: "large",
         text: "continue_with",
         shape: "rectangular",
-        width: Math.min(button.clientWidth || 320, 400),
+        width,
       });
     };
+    const scheduleGoogleButtonResize = () => {
+      window.cancelAnimationFrame(resizeFrame);
+      resizeFrame = window.requestAnimationFrame(renderGoogleButton);
+    };
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(scheduleGoogleButtonResize)
+        : null;
+    resizeObserver?.observe(button);
+    window.addEventListener("resize", scheduleGoogleButtonResize);
     const handleScriptError = () => {
       if (active) setGoogleAuthError("Google sign-in could not be loaded. Please try again.");
     };
@@ -314,6 +329,9 @@ export function CustomerAuthPanel() {
 
     return () => {
       active = false;
+      window.cancelAnimationFrame(resizeFrame);
+      resizeObserver?.disconnect();
+      window.removeEventListener("resize", scheduleGoogleButtonResize);
       script?.removeEventListener("load", renderGoogleButton);
       script?.removeEventListener("error", handleScriptError);
       button.replaceChildren();
@@ -621,16 +639,20 @@ export function CustomerAuthPanel() {
         )}
       </form>
 
-      <div className="customer-auth-panel__choices">
+      
+        <div className="customer-auth-panel__google-divider"><span>or continue with</span></div>
+        <div className={`customer-auth-panel__choices${otpSent ? " is-guest-only" : ""}`}>
         {!otpSent && (
+          
           <div className="customer-auth-panel__google">
-            <div className="customer-auth-panel__google-divider"><span>or continue with</span></div>
+            
             <div
               ref={googleButtonRef}
               className={`customer-auth-panel__google-button${isSubmitting ? " is-disabled" : ""}`}
               aria-disabled={isSubmitting}
             />
             {googleAuthError && <p className="checkout-inline-error" role="alert">{googleAuthError}</p>}
+            
           </div>
         )}
 
