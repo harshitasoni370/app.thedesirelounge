@@ -35,10 +35,6 @@ interface GoogleIdentityServices {
         callback: (response: GoogleCredentialResponse) => void;
       }) => void;
       prompt: (notificationCallback?: (notification: GooglePromptNotification) => void) => void;
-      renderButton: (
-        parent: HTMLElement,
-        options: { theme: string; size: string; text: string; width: number }
-      ) => void;
     };
   };
 }
@@ -99,7 +95,6 @@ export function CustomerAuthPanel() {
   const [errors, setErrors] = useState({ existing: "", registration: "" });
   const [googleAuthError, setGoogleAuthError] = useState("");
   const googleSignInInProgress = useRef(false);
-  const googleButtonRef = useRef<HTMLDivElement>(null);
   const error = isRegistration ? errors.registration : errors.existing;
   const setError = (message: string) => {
     setErrors((current) => ({
@@ -260,24 +255,7 @@ export function CustomerAuthPanel() {
     if (otpSent) return;
 
     let active = true;
-    let resizeFrame = 0;
-    let lastWidth = 0;
-    const button = googleButtonRef.current;
     const googleWindow = window as GoogleWindow;
-    function renderGoogleButton() {
-      const google = googleWindow.google;
-      const width = Math.floor(button?.getBoundingClientRect().width || 0);
-      if (!active || !button || !google || width <= 0 || width === lastWidth) return;
-
-      lastWidth = width;
-      button.replaceChildren();
-      google.accounts.id.renderButton(button, {
-        theme: "outline",
-        size: "large",
-        text: "continue_with",
-        width,
-      });
-    }
     const initializeGoogleSignIn = () => {
       if (!active) return;
       const google = googleWindow.google;
@@ -297,18 +275,7 @@ export function CustomerAuthPanel() {
           void handleGoogleCredential(response.credential);
         },
       });
-      renderGoogleButton();
     };
-    const scheduleGoogleButtonResize = () => {
-      window.cancelAnimationFrame(resizeFrame);
-      resizeFrame = window.requestAnimationFrame(renderGoogleButton);
-    };
-    const resizeObserver =
-      typeof ResizeObserver !== "undefined"
-        ? new ResizeObserver(scheduleGoogleButtonResize)
-        : null;
-    resizeObserver?.observe(button);
-    window.addEventListener("resize", scheduleGoogleButtonResize);
     const handleScriptError = () => {
       if (active) setGoogleAuthError("Google sign-in could not be loaded. Please try again.");
     };
@@ -332,9 +299,6 @@ export function CustomerAuthPanel() {
 
     return () => {
       active = false;
-      resizeObserver?.disconnect();
-      window.removeEventListener("resize", scheduleGoogleButtonResize);
-      window.cancelAnimationFrame(resizeFrame);
       script?.removeEventListener("load", initializeGoogleSignIn);
       script?.removeEventListener("error", handleScriptError);
     };
@@ -666,7 +630,7 @@ export function CustomerAuthPanel() {
         {!otpSent && (
           
           <div className="customer-auth-panel__google">
-            <div className="customer-auth-panel__google-divider"><span>or continue with</span></div>
+            {/* <div className="customer-auth-panel__google-divider"><span>or continue with</span></div> */}
             <button
               type="button"
               className="btn btn-primary customer-auth-panel__google-button"
