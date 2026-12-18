@@ -225,7 +225,9 @@ function toRequest(address: CustomerAddress): CustomerAddressRequest {
 
 function tokenHeaders(token: string) {
   if (!token) throw new Error("Sign in to load and save delivery addresses.");
-  return { "X-Customer-Token": token };
+  return {
+    Authorization: `Bearer ${token}`,
+  };
 }
 
 export async function fetchCustomerAddresses(token: string, signal?: AbortSignal): Promise<CustomerAddress[]> {

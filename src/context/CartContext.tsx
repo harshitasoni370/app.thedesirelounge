@@ -16,7 +16,7 @@ interface CartContextValue {
   count: number;
   total: number;
   cartId: string | null;
-  addToCart: (product: MenuItem, qty?: number) => void;
+  addToCart: (product: MenuItem, qty?: number) => Promise<void>;
   rebuildServerCart: () => Promise<string | null>;
   syncServerCart: () => Promise<string | null>;
   setQty: (productId: string, qty: number) => void;
@@ -31,13 +31,6 @@ function getTenantCartKey(companyId: string, branchId: string): string {
 }
 
 /**
- * The cart is optimistic-local-first: every action updates `items`
- * immediately so the UI never waits on the network, then mirrors the
- * change to the server via the Cart API in the background. If the
- * server call fails, the local copy is what the guest keeps seeing —
- * there's no rollback, since silently reverting a guest's own tap is
- * worse UX than occasionally being out of sync with the backend.
- *
  * `cartId` is created by the first successful `AddCart` call and
  * persisted; every later add/remove/update reuses it. It resets on
  * `clearCart()` (e.g. after an order is placed) so the next add starts
@@ -128,67 +121,70 @@ export function CartProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cartId, items.length, loadedStorageKey, session.sessionId, storageKey]);
 
-  const addToCart = (product: MenuItem, qty = 1) => {
-    if (!storageKey || loadedStorageKey !== storageKey) return;
-    const activeItems = items;
-    const existing = activeItems.find((i) => i.id === product.id);
-    const next: CartItem[] = existing
-      ? activeItems.map((i) => (i.id === product.id ? { ...i, qty: i.qty + qty } : i))
-      : [
-          ...activeItems,
-          {
-            id: product.id,
-            menuItemId: product.menuItemId || product.id,
-            variant: product.variant,
-            name: product.name,
-            price: product.price,
-            image: product.image,
-            description: product.description || "",
-            veg: product.veg,
-            qty,
-            restrictedForTakeaway: product.restrictedForTakeaway,
-            restrictedForDelivery: product.restrictedForDelivery,
-          },
-        ];
-    persistItems(next, storageKey);
-
-    if (!session.companyId || !session.branchId) {
-      console.warn("No session yet — item added locally only, not synced to server.");
-      return;
+  const addToCart = (product: MenuItem, qty = 1): Promise<void> => {
+    if (!storageKey || loadedStorageKey !== storageKey) {
+      return Promise.reject(new Error("Restaurant details are still loading. Please try again."));
+    }
+    if (!tenantCompanyId || !tenantBranchId) {
+      return Promise.reject(new Error("Restaurant details are not available. Please reload and try again."));
+    }
+    if (!Number.isInteger(qty) || qty < 1) {
+      return Promise.reject(new Error("The item quantity must be at least one."));
     }
 
-    const syncCartItem = async () => {
+    const syncCartItem = cartMutationQueueRef.current.then(async () => {
+      const currentItems = readLocal(storageKey, [] as CartItem[]);
+      const existing = currentItems.find((item) => item.id === product.id);
+      const quantity = (existing?.qty ?? 0) + qty;
       const { cartId: newCartId, cartItemId } = await addCartItem({
-        companyId: session.companyId!,
-        branchId: session.branchId!,
+        companyId: tenantCompanyId,
+        branchId: tenantBranchId,
         cartId: cartIdByStorageKeyRef.current.get(storageKey) ?? null,
         menuItemId: product.menuItemId || product.id,
-        quantity: existing ? existing.qty + qty : qty,
+        quantity,
         ...(product.variant ? { price: product.price } : {}),
       });
+
       if (newCartId && newCartId !== cartIdByStorageKeyRef.current.get(storageKey)) {
         persistCartId(newCartId, storageKey);
       }
-      if (cartItemId) {
-        setItems((prev) => {
-          if (storageKeyRef.current !== storageKey) return prev;
-          const updated = prev.map((i) => (i.id === product.id ? { ...i, cartItemId } : i));
-          writeLocal(storageKey, updated);
-          return updated;
-        });
-      }
-    };
-
-    cartMutationQueueRef.current = cartMutationQueueRef.current.then(syncCartItem).catch((err) => {
-      console.error("Could not sync cart item", err);
+      const next: CartItem[] = existing
+        ? currentItems.map((item) =>
+            item.id === product.id
+              ? { ...item, qty: quantity, ...(cartItemId ? { cartItemId } : {}) }
+              : item
+          )
+        : [
+            ...currentItems,
+            {
+              id: product.id,
+              menuItemId: product.menuItemId || product.id,
+              variant: product.variant,
+              name: product.name,
+              price: product.price,
+              image: product.image,
+              description: product.description || "",
+              veg: product.veg,
+              qty,
+              ...(cartItemId ? { cartItemId } : {}),
+              restrictedForTakeaway: product.restrictedForTakeaway,
+              restrictedForDelivery: product.restrictedForDelivery,
+            },
+          ];
+      persistItems(next, storageKey);
     });
+
+    cartMutationQueueRef.current = syncCartItem.catch((error: unknown) => {
+      console.error("Could not add cart item", error);
+    });
+    return syncCartItem;
   };
 
   const rebuildServerCart = async (): Promise<string | null> => {
     if (!storageKey || loadedStorageKey !== storageKey) return null;
     let rebuiltCartId: string | null = null;
     const rebuildTask = cartMutationQueueRef.current.then(async () => {
-      if (!session.companyId || !session.branchId || items.length === 0) return;
+      if (!tenantCompanyId || !tenantBranchId || items.length === 0) return;
 
       persistCartId(null, storageKey);
       let rebuiltItems: CartItem[] = items.map((item) => ({ ...item, cartItemId: undefined }));
@@ -197,8 +193,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
       for (let index = 0; index < rebuiltItems.length; index += 1) {
         const item = rebuiltItems[index];
         const result = await addCartItem({
-          companyId: session.companyId!,
-          branchId: session.branchId!,
+          companyId: tenantCompanyId,
+          branchId: tenantBranchId,
           cartId: cartIdByStorageKeyRef.current.get(storageKey) ?? null,
           menuItemId: item.menuItemId || item.id,
           quantity: item.qty,

@@ -13,6 +13,7 @@ import { ProfilePage } from "@/pages/ProfilePage";
 import { OffersPage } from "@/pages/OffersPage";
 import { CallWaiterPage } from "@/pages/CallWaiterPage";
 import { PayBillPage } from "@/pages/PayBillPage";
+import { AFSPaymentDemoPage } from "@/pages/AFSPaymentDemoPage";
 import { MyPaymentsPage } from "@/pages/MyPaymentsPage";
 import { resolveParam } from "@/store/slices/qrContextSlice";
 
@@ -76,6 +77,7 @@ export function AppRoutes() {
       <Route path="/offers" element={<OffersPage />} />
       <Route path="/call-waiter" element={<CallWaiterPage />} />
       <Route path="/pay-bill" element={<PayBillPage />} />
+      <Route path="/afs-payment-demo" element={<AFSPaymentDemoPage />} />
       <Route path="/payments" element={<MyPaymentsPage />} />
       <Route path="*" element={<HomePage />} />
     </Routes>

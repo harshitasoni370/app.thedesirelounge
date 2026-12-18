@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { CustomerAuthInput } from "@/components/checkout/CustomerAuthInput";
 import { CountryCodeSelect } from "@/components/checkout/CountryCodeSelect";
@@ -10,6 +10,38 @@ import { getCustomerAuthErrorMessage } from "@/api/customerAuth.api";
 import { getCountryCallingCode, type CountryCode } from "libphonenumber-js/max";
 import { getCountryForCallingCode } from "@/utils/countryCallingCodes";
 import { isValidDob, isValidPhone } from "@/utils/checkoutReservation";
+
+const GOOGLE_IDENTITY_SCRIPT = "https://accounts.google.com/gsi/client";
+const GOOGLE_CLIENT_ID =
+  import.meta.env.VITE_GOOGLE_CLIENT_ID ||
+  "1070386880094-r0i0kvtvmfo4d8vf30mpokcf1q0cvvqv.apps.googleusercontent.com";
+
+interface GoogleCredentialResponse {
+  credential?: string;
+}
+
+interface GoogleIdentityServices {
+  accounts: {
+    id: {
+      initialize: (options: {
+        client_id: string;
+        callback: (response: GoogleCredentialResponse) => void;
+      }) => void;
+      renderButton: (
+        parent: HTMLElement,
+        options: {
+        theme: "filled_black";
+          size: "large";
+          text: "continue_with";
+          shape: "rectangular";
+          width: number;
+        },
+      ) => void;
+    };
+  };
+}
+
+type GoogleWindow = Window & { google?: GoogleIdentityServices };
 
 function normalizeAuthMobile(countryCode: string, mobile: string): string {
   let normalized = mobile.replace(/\D/g, "");
@@ -35,7 +67,7 @@ function getDateYearsBefore(date: Date, years: number): string {
 }
 
 export function CustomerAuthPanel() {
-  const { requestOtp, verifyOtp, customer } = useCustomerAuth();
+  const { requestOtp, verifyOtp, loginWithGoogle, customer } = useCustomerAuth();
   const {
     session,
     websiteConfig,
@@ -63,6 +95,9 @@ export function CustomerAuthPanel() {
   const [tableError, setTableError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState({ existing: "", registration: "" });
+  const [googleAuthError, setGoogleAuthError] = useState("");
+  const googleButtonRef = useRef<HTMLDivElement>(null);
+  const googleSignInInProgress = useRef(false);
   const error = isRegistration ? errors.registration : errors.existing;
   const setError = (message: string) => {
     setErrors((current) => ({
@@ -200,6 +235,89 @@ export function CustomerAuthPanel() {
     tableId: selectedTableId,
   });
 
+  const handleGoogleCredential = useCallback(async (idToken: string) => {
+    if (googleSignInInProgress.current) return;
+    googleSignInInProgress.current = true;
+    setGoogleAuthError("");
+    setIsSubmitting(true);
+    try {
+      await loginWithGoogle(idToken);
+      showToast("You are now logged in");
+    } catch (authError: unknown) {
+      setGoogleAuthError(
+        getCustomerAuthErrorMessage(authError, "Google sign-in failed. Please try again.")
+      );
+    } finally {
+      googleSignInInProgress.current = false;
+      setIsSubmitting(false);
+    }
+  }, [loginWithGoogle, showToast]);
+
+  useEffect(() => {
+    if (otpSent) return;
+
+    const button = googleButtonRef.current;
+    if (!button) return;
+
+    let active = true;
+    const googleWindow = window as GoogleWindow;
+    const renderGoogleButton = () => {
+      if (!active) return;
+      const google = googleWindow.google;
+      if (!google) {
+        setGoogleAuthError("Google sign-in is unavailable. Please try again later.");
+        return;
+      }
+
+      google.accounts.id.initialize({
+        client_id: GOOGLE_CLIENT_ID,
+        callback: (response) => {
+          if (!active) return;
+          if (!response.credential) {
+            setGoogleAuthError("Google did not return a sign-in token. Please try again.");
+            return;
+          }
+          void handleGoogleCredential(response.credential);
+        },
+      });
+      button.replaceChildren();
+      google.accounts.id.renderButton(button, {
+        theme: "filled_black",
+        size: "large",
+        text: "continue_with",
+        shape: "rectangular",
+        width: Math.min(button.clientWidth || 320, 400),
+      });
+    };
+    const handleScriptError = () => {
+      if (active) setGoogleAuthError("Google sign-in could not be loaded. Please try again.");
+    };
+
+    let script = document.querySelector<HTMLScriptElement>(
+      `script[src="${GOOGLE_IDENTITY_SCRIPT}"]`
+    );
+    if (googleWindow.google) {
+      renderGoogleButton();
+    } else {
+      if (!script) {
+        script = document.createElement("script");
+        script.src = GOOGLE_IDENTITY_SCRIPT;
+        script.async = true;
+        script.defer = true;
+      }
+      script.addEventListener("load", renderGoogleButton);
+      script.addEventListener("error", handleScriptError);
+      if (!script.isConnected) document.head.appendChild(script);
+    }
+
+    return () => {
+      active = false;
+      script?.removeEventListener("load", renderGoogleButton);
+      script?.removeEventListener("error", handleScriptError);
+      button.replaceChildren();
+    };
+  }, [handleGoogleCredential, otpSent]);
+
   const handleSendOtp = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError("");
@@ -305,6 +423,18 @@ export function CustomerAuthPanel() {
     setOtp("");
     setResendSeconds(0);
     setError("");
+  };
+
+  const continueAsGuest = () => {
+    const nextParams = new URLSearchParams(location.search);
+    nextParams.delete("auth");
+    nextParams.delete("returnTo");
+    nextParams.set("guest", "true");
+
+    navigate({
+      pathname: "/checkout",
+      search: nextParams.size ? `?${nextParams.toString()}` : "",
+    }, { replace: true });
   };
 
   if (customer) {
@@ -489,6 +619,28 @@ export function CustomerAuthPanel() {
         )}
       </form>
 
+      <div className="customer-auth-panel__choices">
+        {!otpSent && (
+          <div className="customer-auth-panel__google">
+            <div className="customer-auth-panel__google-divider"><span>or continue with</span></div>
+            <div
+              ref={googleButtonRef}
+              className={`customer-auth-panel__google-button${isSubmitting ? " is-disabled" : ""}`}
+              aria-disabled={isSubmitting}
+            />
+            {googleAuthError && <p className="checkout-inline-error" role="alert">{googleAuthError}</p>}
+          </div>
+        )}
+
+        <button
+          type="button"
+          className="btn btn-primary customer-auth-panel__guest"
+          onClick={continueAsGuest}
+          disabled={isSubmitting}
+        >
+          Continue as Guest
+        </button>
+      </div>
     </div>
   );
 }

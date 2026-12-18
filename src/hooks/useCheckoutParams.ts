@@ -103,6 +103,12 @@ export function useCheckoutParams(
       return null;
     }
   })();
+  const extraEventTypeId = Object.entries(urlExtraDetails || {}).find(
+    ([key, value]) => key.toLowerCase() === "eventtypeid" && typeof value === "string"
+  )?.[1];
+  const urlEventTypeId =
+    readParam("eventTypeId", "eventtypeid") ||
+    (typeof extraEventTypeId === "string" ? extraEventTypeId : "");
 
   const isCustomMomentReservation = urlBookingType === "Custom Moment" || Boolean(urlMomentId);
   const privateExperienceCategories = [urlReservationCategory, urlCategory].map((value) =>
@@ -205,6 +211,7 @@ export function useCheckoutParams(
     urlReservationTitle,
     urlCategory,
     urlExtraDetails,
+    urlEventTypeId,
     isSessionReservation,
     isCustomMomentReservation,
     isLiveSportsReservation,

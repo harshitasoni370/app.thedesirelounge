@@ -212,7 +212,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const branchId = readUrlParam("branchId", "branchID", "uidBranchId");
   const tableId = readUrlParam("tableId", "tableID", "uidTableId");
   const sessionId = readUrlParam("sessionId", "tableSessionId", "Table-Session-Id");
-  const deviceId = storeDeviceId || readUrlParam("deviceId");
+  const deviceId = storeDeviceId || getOrCreateDeviceId(location.search);
   const hasForwardedContext = Boolean(companyId && branchId && (tableId || sessionId));
   const hasQrUrl = Boolean(
     readSearchParam(urlParams, "type") ||

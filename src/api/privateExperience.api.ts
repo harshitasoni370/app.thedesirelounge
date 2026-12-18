@@ -1,4 +1,8 @@
 import { apiClient } from "@/api/axiosClient";
+import {
+  fetchPublicMasterLookup,
+  type PublicMasterCategory,
+} from "@/api/publicMasterLookup.api";
 
 export interface PrivateExperienceOption {
   id: string;
@@ -15,22 +19,21 @@ export interface PrivateExperienceOptions {
 export interface SubmitPrivateExperienceBooking {
   companyId: string;
   branchId: string;
-  name: string;
+  eventTypeId: string;
+  customerName: string;
   countryCode: string;
   mobile: string;
   email: string;
-  eventTypes: string[];
   locationTypeId: string;
-  address: string;
-  mapsUrl: string;
+  eventAddress: string;
+  googleMapsUrl: string | null;
   eventDate: string;
   startTime: string;
   endTime: string | null;
   guestCount: number;
-  services: string[];
+  serviceIds: string[];
   budgetId: string | null;
-  packageName: string;
-  requirements: string;
+  additionalRequirements: string;
   contactMethodId: string;
   termsAccepted: true;
 }
@@ -40,7 +43,7 @@ export interface SubmitPrivateExperienceResult {
   message: string | null;
 }
 
-const OPTION_TYPES = {
+const OPTION_TYPES: Record<keyof PrivateExperienceOptions, PublicMasterCategory> = {
   locationTypes: "PE_LOCATION_TYPE",
   services: "PE_SERVICE",
   budgets: "PE_BUDGET",
@@ -94,54 +97,29 @@ function assertApiSuccess(payload: unknown): void {
   if (failed) throw new Error(getApiMessage(payload) || "The booking request was not accepted.");
 }
 
-function findOptionRecords(payload: unknown, depth = 0): Record<string, unknown>[] | null {
-  if (depth > 5) return null;
-  if (Array.isArray(payload)) {
-    const records = payload.map(asRecord).filter((record): record is Record<string, unknown> => record !== null);
-    return records.length === payload.length ? records : null;
-  }
-  const record = asRecord(payload);
-  if (!record) return null;
-  for (const key of ["data", "result", "items", "options", "records", "list"]) {
-    const nested = getValue(record, key);
-    if (nested == null) continue;
-    const found = findOptionRecords(nested, depth + 1);
-    if (found) return found;
-  }
-  return null;
-}
-
 async function fetchOptionList(
-  type: string,
+  type: PublicMasterCategory,
+  companyId: string,
   branchId: string,
   signal: AbortSignal,
 ): Promise<PrivateExperienceOption[]> {
-  const response = await apiClient.get("/Dropdown/DropPublicDownMaster", {
-    params: { type, branchId },
-    signal,
-  });
-  assertApiSuccess(response.data);
-  const records = findOptionRecords(response.data);
+  const options = await fetchPublicMasterLookup(type, companyId, branchId, signal);
   const optionGroup = type.replace(/_/g, " ").toLowerCase();
-  if (!records) throw new Error(`The ${optionGroup} list has an unexpected response.`);
-  const options = records.map((record) => ({
-    id: getString(record, "id", "value", "optionId"),
-    name: getString(record, "name", "label", "displayName"),
-  })).filter((option) => option.id && option.name);
   if (options.length === 0) throw new Error(`No ${optionGroup} options are configured for this branch.`);
   return options;
 }
 
 export async function fetchPrivateExperienceOptions(
+  companyId: string,
   branchId: string,
   signal: AbortSignal,
 ): Promise<PrivateExperienceOptions> {
-  if (!branchId) throw new Error("Restaurant branch details are not available.");
+  if (!companyId || !branchId) throw new Error("Restaurant company and branch details are not available.");
   const [locationTypes, services, budgets, contactMethods] = await Promise.all([
-    fetchOptionList(OPTION_TYPES.locationTypes, branchId, signal),
-    fetchOptionList(OPTION_TYPES.services, branchId, signal),
-    fetchOptionList(OPTION_TYPES.budgets, branchId, signal),
-    fetchOptionList(OPTION_TYPES.contactMethods, branchId, signal),
+    fetchOptionList(OPTION_TYPES.locationTypes, companyId, branchId, signal),
+    fetchOptionList(OPTION_TYPES.services, companyId, branchId, signal),
+    fetchOptionList(OPTION_TYPES.budgets, companyId, branchId, signal),
+    fetchOptionList(OPTION_TYPES.contactMethods, companyId, branchId, signal),
   ]);
   return { locationTypes, services, budgets, contactMethods };
 }
