@@ -17,6 +17,7 @@ export interface CustomerOrderItem {
 
 export interface CustomerOrder {
   orderId: string;
+  customerId: string | null;
   orderNo: string | null;
   orderDateTime: string | null;
   tableNo: string | null;
@@ -33,6 +34,63 @@ export interface CustomerOrder {
   paymentReference?: string | null;
   items: CustomerOrderItem[];
   isLocalOrder?: boolean;
+}
+
+function getErrorMessage(payload: unknown, depth = 0): string | null {
+  if (depth > 4 || payload == null) return null;
+  if (typeof payload === "string") {
+    const message = payload.trim();
+    return message && !/^(request failed(?: with status code \d+)?|bad request|internal server error)$/i.test(message)
+      ? message
+      : null;
+  }
+  if (Array.isArray(payload)) {
+    for (const item of payload) {
+      const message = getErrorMessage(item, depth + 1);
+      if (message) return message;
+    }
+    return null;
+  }
+  if (typeof payload !== "object") return null;
+
+  const record = payload as Record<string, unknown>;
+  for (const key of ["message", "error", "title", "detail", "errors", "data", "result"]) {
+    const value = getValue(record, key);
+    const message = getErrorMessage(value, depth + 1);
+    if (message) return message;
+  }
+  for (const value of Object.values(record)) {
+    const message = getErrorMessage(value, depth + 1);
+    if (message) return message;
+  }
+  return null;
+}
+
+export function getOrderErrorMessage(error: unknown): string {
+  const record = asRecord(error);
+  const response = asRecord(record?.response);
+  const responseData = response?.data;
+  const status = getNumber(response || {}, "status") ??
+    getNumber(asRecord(responseData) || {}, "statusCode");
+  const responseMessage = getErrorMessage(response?.data);
+  if (responseMessage) return responseMessage;
+
+  const message = getErrorMessage(error instanceof Error ? error.message : null);
+  if (message) return message;
+
+  if (status === 401 || status === 403) {
+    return "Your ordering session has expired. Please reopen the menu and try again.";
+  }
+  if (status === 400 || status === 409 || status === 422) {
+    return "The restaurant couldn’t accept this order. Check that the selected items and order time are available, then try again.";
+  }
+  if (status != null && status >= 500) {
+    return "The restaurant’s ordering service is temporarily unavailable. Please try again shortly.";
+  }
+  if (record?.code === "ERR_NETWORK" || record?.code === "ECONNABORTED" || record?.request) {
+    return "Could not connect to the ordering service. Check your connection and try again.";
+  }
+  return "Could not place the order. Please check your details and cart, then try again.";
 }
 
 function normalizeDob(value?: string): string | undefined {
@@ -57,13 +115,13 @@ function normalizeDob(value?: string): string | undefined {
  * companyId/branchId or session data.
  * Confirmed response: { data: { orderId, orderNo } }.
  */
-export async function placeOrder(payload: PlaceOrderRequest): Promise<PlaceOrderResult> {
-  const { sessionId: _sessionId, dob, companyId: _companyId, branchId: _branchId, ...orderFields } = payload;
-  const normalizedDob = normalizeDob(dob);
-  const orderPayload: Omit<PlaceOrderRequest, "sessionId" | "companyId" | "branchId"> = normalizedDob
-    ? { ...orderFields, dob: normalizedDob }
-    : orderFields;
-  const res = await api({ method: "post", url: "/Order/order", data: orderPayload });
+export async function placeOrder(payload: PlaceOrderRequest, customerToken?: string | null): Promise<PlaceOrderResult> {
+  const res = await api({
+    method: "post",
+    url: "/Order/order",
+    data: payload,
+    headers: customerToken ? { Authorization: `Bearer ${customerToken}` } : undefined,
+  });
   assertApiSuccess(res.data);
   const data = (res.data as { data?: { orderId?: string; orderNo?: string } } | null)?.data;
   return {
@@ -124,6 +182,9 @@ function getCustomerOrderRecords(payload: unknown): Record<string, unknown>[] {
 function normalizeCustomerOrder(record: Record<string, unknown>): CustomerOrder | null {
   const nestedOrder = asRecord(getValue(record, "order"));
   const nestedPayment = asRecord(getValue(record, "payment", "paymentDetails", "transaction"));
+  const nestedCustomer =
+    asRecord(getValue(record, "customer", "customerDetails", "customerInfo")) ??
+    (nestedOrder ? asRecord(getValue(nestedOrder, "customer", "customerDetails", "customerInfo")) : null);
   const order = { ...record, ...(nestedOrder || {}), ...(nestedPayment || {}) };
   const orderId = getString(order, "orderId", "uidOrderId", "id", "orderID");
   if (!orderId) return null;
@@ -146,11 +207,16 @@ function normalizeCustomerOrder(record: Record<string, unknown>): CustomerOrder 
 
   return {
     orderId,
+    customerId:
+      getString(order, "customerId", "uidCustomerId", "customerID") ??
+      (nestedCustomer ? getString(nestedCustomer, "customerId", "uidCustomerId", "customerID") : null),
     orderNo: getString(order, "orderNo", "orderNumber", "orderCode"),
     orderDateTime: getString(order, "orderDateTime", "createdDateTime", "createdAt", "orderDate", "dateTime"),
     tableNo: getString(order, "tableNo", "tableNumber", "tableName"),
-    countryCode: getString(order, "countryCode"),
-    mobile: getString(order, "mobile", "phone"),
+    countryCode: getString(order, "countryCode") ??
+      (nestedCustomer ? getString(nestedCustomer, "countryCode") : null),
+    mobile: getString(order, "mobile", "phone") ??
+      (nestedCustomer ? getString(nestedCustomer, "mobile", "phone") : null),
     subTotal: getNumber(order, "subTotal", "orderTotal", "totalAmount", "amount"),
     orderStatus: getString(order, "orderStatus", "status"),
     acceptedDateTime: getString(order, "acceptedDateTime", "acceptedTime", "acceptedAt"),
@@ -168,12 +234,14 @@ function normalizeCustomerOrder(record: Record<string, unknown>): CustomerOrder 
 export async function getCustomerOrders(
   companyId: string,
   customerId: string,
-  all: boolean
+  all: boolean,
+  customerToken?: string | null
 ): Promise<CustomerOrder[]> {
   const res = await api({
     method: "get",
     url: "/Order/GetCustomerOrders",
     params: { companyId, customerId, all },
+    headers: customerToken ? { Authorization: `Bearer ${customerToken}` } : undefined,
   });
   assertApiSuccess(res.data);
   return getCustomerOrderRecords(res.data)

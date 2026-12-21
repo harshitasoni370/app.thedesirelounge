@@ -95,7 +95,9 @@ export interface SubCategoryApiRecord {
 /** The subcategory's id (from GetSubCategory) is sent as `subcategoryId` here. */
 export interface GetMenuItemRequest extends DayTimeFilter {
   subcategoryId: string;
+  CompanyId: string;
   branchId: string;
+  search: string;
 }
 
 export interface MenuItemApiRecord {
@@ -159,7 +161,7 @@ export interface RemoveCartItemRequest {
   cartItemId: string;
 }
 
-/** POST /Cart/updatequantity — confirmed request shape from Postman. */
+/** PUT /Cart/updatequantity request shape. */
 export interface UpdateCartQuantityRequest {
   cartId: string;
   cartItemId: string;
@@ -194,6 +196,12 @@ export interface CartItemApiRecord {
   foodTypes?: string[];
   isVeg?: boolean;
   veg?: boolean;
+  restrictedForTakeaway?: boolean;
+  restrictedForDelivery?: boolean;
+  noTakeaway?: boolean;
+  noDelivery?: boolean;
+  notAllowedForTakeaway?: boolean;
+  notAllowedForDelivery?: boolean;
   [key: string]: unknown;
 }
 
@@ -217,20 +225,13 @@ export interface CartApiRecord {
  *
  */
 export interface PlaceOrderRequest {
-  sessionId: string | null;
+  orderTypeId: string;
   cartId: string;
-  tableId: string | null;
-  firstName: string;
-  lastName: string;
-  countryCode: string;
-  mobile: string;
-  dob?: string;
-  email?: string;
-  guestCount: number;
-  reservationDateTime?: string;
-  companyId: string | null;
-  branchId: string | null;
-  deviceId?: string;
+  customerId: string | null;
+  branchId: string;
+  tableId?: string;
+  pickupTime?: string;
+  addressId?: string;
 }
 
 export interface OrderApiRecord {

@@ -90,6 +90,15 @@ navigating between home and menu:
 For a different API environment, update `.env.local` or the centralized
 values in `src/config/urls.ts`; do not edit endpoint strings across pages.
 
+## Delivery checkout configuration
+
+The checkout reads `serviceableAreas` and `deliveryCharge` from the
+website-by-domain response. For a single-tenant deployment that does not
+return those settings yet, configure `VITE_DELIVERY_AREAS` as a comma-separated
+list and `VITE_DELIVERY_CHARGE` as the flat AED fee. Delivery submission stays
+disabled if either value is missing. Saved customer addresses currently live
+in browser storage until customer-address API endpoints are available.
+
 ## API integration — matches the `RestaurantOS_UAT` Postman collection
 
 All endpoints below are wired up exactly as shown in the Postman
@@ -102,7 +111,7 @@ collection (method, path, and payload shape).
 | `/MenuItem/GetMenuItem` | POST | Body: `{ subcategoryId, branchId, dayOfWeek, time }`. Returns that subcategory's items. `dayOfWeek` is a **number** (0=Sunday…6=Saturday) when used. |
 | `/Cart/addcart` | POST | Body: `{ companyId, branchId, menuItemId, quantity }`, matching the collection exactly. |
 | `/Cart/removeitem` | DELETE | Body: `{ cartId, cartItemId }`. |
-| `/Cart/updatequantity` | POST | Body: `{ cartId, cartItemId, quantity }`. (Fixed — this app previously called it as `PUT`.) |
+| `/Cart/updatequantity` | PUT | Body: `{ cartId, cartItemId, quantity }`. |
 | `/Cart/getcartitems/{cartId}` | GET | Re-hydrates the cart on page load. |
 | `/Cart/order` | POST | Body: `{ cartId, firstName, lastName, CountryCode, mobile, dob, guestCount }`. (Fixed — this app previously posted to `/Order/order`.) |
 | `/Order/getOrderConfirmationID` | GET | Query: `?orderId=...`. Returns `{ order, items }` directly (not wrapped in the usual envelope). |

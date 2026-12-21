@@ -1,21 +1,28 @@
 import { useCallback, useState } from "react";
 import VoiceRecorder from "./VoiceRecorder";
+import type { AiOrderResponse } from "@/types/ai.types";
+
 interface Props {
   onGenerate: (text: string) => void;
+  onOrderGenerated: (response: AiOrderResponse) => void;
   loading: boolean;
   companyId: string;
   branchId: string;
   onBusyChange: (busy: boolean) => void;
   onEdit: () => void;
 }
+
 const MAX_LENGTH = 2000;
+
 const EXAMPLES = [
   "Two chicken biryanis, less spicy",
   "One paneer tikka and three Coke",
   "Coke for 4 people",
 ];
+
 const OrderTextInput = ({
   onGenerate,
+  onOrderGenerated,
   loading,
   companyId,
   branchId,
@@ -25,39 +32,70 @@ const OrderTextInput = ({
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+
   const changeBusy = useCallback(
     (value: boolean) => {
       setBusy(value);
       onBusyChange(value);
     },
-    [onBusyChange],
+    [onBusyChange]
   );
+
   const update = (value: string) => {
     setText(value);
     setNotice("");
     onEdit();
   };
+
   const append = (value: string) => {
-    const next = [text.trim(), value.trim()].filter(Boolean).join("\n");
+    const next = [text.trim(), value.trim()]
+      .filter(Boolean)
+      .join("\n");
+
     if (next.length > MAX_LENGTH) {
-      setNotice("Your order is too long. Shorten the text before adding more.");
+      setNotice(
+        "Your order is too long. Shorten the text before adding more."
+      );
       return false;
     }
+
     update(next);
-    setNotice("Review your order and edit anything before continuing.");
     return true;
   };
+
+const handleVoiceOrder = (response: AiOrderResponse) => {
+  const transcript = response.transcript?.trim() ?? "";
+
+  setText(transcript);
+
+  setNotice(
+    response.success &&
+      response.status !== "clarification_required"
+      ? "Voice order processed. Please review your items."
+      : ""
+  );
+
+  onOrderGenerated(response);
+};
+
   const canSubmit = !!text.trim() && !loading && !busy;
+
   return (
     <section className="order-text-section combined-input">
       <h3>What would you like to order?</h3>
+
       <p className="combined-help">
         Type your order or tap the microphone to speak.
       </p>
+
       <div className="combined-composer">
-        <label className="order-text-label" htmlFor="order-textarea">
+        <label
+          className="order-text-label"
+          htmlFor="order-textarea"
+        >
           Your order
         </label>
+
         <textarea
           id="order-textarea"
           className="ai-textarea"
@@ -69,14 +107,22 @@ const OrderTextInput = ({
           onChange={(e) => update(e.target.value)}
           placeholder="Two chicken biryanis, less spicy, and three Coke…"
           onKeyDown={(e) => {
-            if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && canSubmit)
+            if (
+              (e.ctrlKey || e.metaKey) &&
+              e.key === "Enter" &&
+              canSubmit
+            ) {
+              e.preventDefault();
               onGenerate(text.trim());
+            }
           }}
         />
+
         <div className="combined-meta">
           <span>
             {text.length}/{MAX_LENGTH}
           </span>
+
           <button
             type="button"
             disabled={loading || busy || !text}
@@ -85,22 +131,26 @@ const OrderTextInput = ({
             Clear text
           </button>
         </div>
+
         <VoiceRecorder
           companyId={companyId}
           branchId={branchId}
           disabled={loading}
-          onTranscript={append}
+          onOrderGenerated={handleVoiceOrder}
           onBusyChange={changeBusy}
         />
       </div>
+
       {notice && (
         <p className="combined-help" role="status">
           {notice}
         </p>
       )}
+
       <p className="combined-help">
         English · Hindi · Hinglish · Arabic · Urdu
       </p>
+
       <button
         type="button"
         className="btn btn-primary ai-generate-btn"
@@ -109,14 +159,19 @@ const OrderTextInput = ({
       >
         {loading ? (
           <>
-            <span className="ai-spinner" /> Please wait…
+            <span className="ai-spinner" />
+            Please wait…
           </>
         ) : (
           "Generate order"
         )}
       </button>
+
       <div className="ai-examples">
-        <span className="ai-examples__label">Try an example</span>
+        <span className="ai-examples__label">
+          Try an example
+        </span>
+
         {EXAMPLES.map((example) => (
           <button
             key={example}
@@ -129,10 +184,12 @@ const OrderTextInput = ({
           </button>
         ))}
       </div>
+
       <p className="combined-help">
         You can review your items before adding them to your cart.
       </p>
     </section>
   );
 };
+
 export default OrderTextInput;

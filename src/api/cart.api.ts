@@ -55,10 +55,10 @@ export async function removeCartItem(cartId: string, cartItemId: string): Promis
   assertApiSuccess(res.data);
 }
 
-/** POST /Cart/updatequantity (per the Postman collection — NOT PUT) */
+/** PUT /Cart/updatequantity */
 export async function updateCartQuantity(cartId: string, cartItemId: string, quantity: number): Promise<void> {
   const payload: UpdateCartQuantityRequest = { cartId, cartItemId, quantity };
-  const res = await api({ method: "post", url: "/Cart/updatequantity", data: payload });
+  const res = await api({ method: "put", url: "/Cart/updatequantity", data: payload });
   assertApiSuccess(res.data);
 }
 

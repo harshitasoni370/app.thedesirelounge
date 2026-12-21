@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { URLS } from "@/config/urls";
+import { AiOrderResponse } from "@/types/ai.types";
 const MAX_DURATION = 60;
 const REQUEST_TIMEOUT = 60_000;
 
@@ -26,14 +27,14 @@ interface Props {
   companyId: string;
   branchId: string;
   disabled: boolean;
-  onTranscript: (text: string) => boolean;
   onBusyChange: (busy: boolean) => void;
+  onOrderGenerated: (response: AiOrderResponse) => void;
 }
 const VoiceRecorder = ({
   companyId,
   branchId,
   disabled,
-  onTranscript,
+  onOrderGenerated,
   onBusyChange,
 }: Props) => {
   const [recording, setRecording] = useState(false);
@@ -194,59 +195,78 @@ const VoiceRecorder = ({
   };
 
   const submitVoice = async () => {
-    if (!audioBlob || loading || disabled) return;
+    if (!audioBlob || loading || disabled || abortRef.current) return;
+
     if (!companyId || !branchId) {
       setError("Restaurant details are missing.");
       return;
     }
+
+    if (!audioBlob.size) {
+      setError("Recording is empty. Please record again.");
+      return;
+    }
+
     const controller = new AbortController();
     abortRef.current = controller;
+
     setLoading(true);
     setError("");
+
     try {
       const form = new FormData();
+
       form.append("companyId", companyId);
       form.append("branchId", branchId);
+
       form.append(
         "audio",
         audioBlob,
         `voice-order.${getExtension(audioBlob.type)}`,
       );
-      // Uses existing configured voice URL to derive the new sibling endpoint.
-      const url = URLS.api.orderByVoice.replace(
-        /\/voice-order\/?$/,
-        "/transcribe",
+
+      const { data } = await axios.post<AiOrderResponse>(
+        URLS.api.orderByVoice,
+        form,
+        {
+          signal: controller.signal,
+          timeout: REQUEST_TIMEOUT,
+        },
       );
-      if (url === URLS.api.orderByVoice)
-        throw new Error("Configure the transcription endpoint.");
-      const { data } = await axios.post<{
-        success: boolean;
-        transcript: string;
-      }>(url, form, { signal: controller.signal, timeout: REQUEST_TIMEOUT });
-      if (!data.success || !data.transcript?.trim())
-        throw new Error("No speech detected. Please try again.");
-      if (mountedRef.current) {
-        if (onTranscript(data.transcript.trim())) {
-          clearAudio();
-          setDuration(0);
-        } else {
-          setError(
-            "Discard the recording to edit your existing text, then record again.",
-          );
-        }
+
+      if (!data.success && data.status !== "clarification_required") {
+        throw new Error(data.message || "Could not process your voice order.");
       }
-    } catch (err) {
-      if (!axios.isCancel(err) && mountedRef.current)
+
+      if (!mountedRef.current || controller.signal.aborted) return;
+
+      // Pass complete API response to parent
+      onOrderGenerated(data);
+
+      // Clear recording after successful processing
+      clearAudio();
+      setDuration(0);
+    } catch (err: unknown) {
+      if (!axios.isCancel(err) && mountedRef.current) {
+        console.error("Voice order failed:", err);
+
         setError(
           axios.isAxiosError(err)
             ? err.response?.data?.message ||
-                "Could not transcribe. Please retry."
+                "Could not process voice order. Please retry."
             : err instanceof Error
               ? err.message
               : "Please retry.",
         );
+      }
     } finally {
-      if (mountedRef.current) setLoading(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+
+        if (mountedRef.current) {
+          setLoading(false);
+        }
+      }
     }
   };
   // Unmount cleanup
@@ -279,7 +299,7 @@ const VoiceRecorder = ({
               : finalizing
                 ? "Saving recording…"
                 : loading
-                  ? "Converting voice to text…"
+                  ? "Finding your menu items…"
                   : audioBlob
                     ? "Recording ready"
                     : "Prefer speaking?"}
@@ -339,7 +359,7 @@ const VoiceRecorder = ({
               disabled={loading || disabled}
               onClick={submitVoice}
             >
-              {loading ? "Transcribing…" : "Use recording"}
+              {loading ? "Processing order…" : "Generate voice order"}
             </button>
           </div>
         </div>

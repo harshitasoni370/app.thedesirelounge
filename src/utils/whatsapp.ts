@@ -1,4 +1,7 @@
 import { URLS } from "@/config/urls";
+import { formatAED } from "@/utils/format";
+import { normalizeCustomerName } from "@/utils/customerName";
+import type { CartItem } from "@/types/cart.types";
 
 /**
  * Restaurant ke WhatsApp number par ek pre-filled deep link open karta hai.
@@ -43,14 +46,26 @@ export function buildOrderWhatsAppMessage(params: {
   countryCode: string;
   table?: string;
   peopleCount?: string;
+  email?: string;
+  orderDateTime: string;
+  items: CartItem[];
+  total: number;
 }): string {
   const lines = [
     `New Order — ${params.restaurantName || "The Desire Lounge"}`,
     params.orderNo ? `Order No: ${params.orderNo}` : null,
-    `Guest: ${params.guestName}`,
+    `Guest: ${normalizeCustomerName("", "", params.guestName) || params.guestName.trim()}`,
     `Mobile: ${params.countryCode} ${params.mobile}`,
+    params.email ? `Email: ${params.email}` : null,
     params.table ? `Table: ${params.table}` : null,
     params.peopleCount ? `Guests: ${params.peopleCount}` : null,
+    `When: ${params.orderDateTime}`,
+    "Items:",
+    ...params.items.map((item) => {
+      const name = item.variant ? `${item.name} (${item.variant})` : item.name;
+      return `${item.qty} x ${name} — ${formatAED(item.price * item.qty)}`;
+    }),
+    `Total: ${formatAED(params.total)}`,
   ].filter(Boolean);
 
   return lines.join("\n");
@@ -68,7 +83,7 @@ export function buildReservationWhatsAppMessage(params: {
 }): string {
   const lines = [
     `New Reservation — ${params.restaurantName || "The Desire Lounge"} — ${params.reservationTitle}`,
-    `Guest: ${params.guestName}`,
+    `Guest: ${normalizeCustomerName("", "", params.guestName) || params.guestName.trim()}`,
     `Mobile: ${params.countryCode} ${params.mobile}`,
     params.reservationDateTime
       ? `When: ${params.reservationDateTime}`

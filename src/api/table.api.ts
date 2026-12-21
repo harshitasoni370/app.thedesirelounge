@@ -17,13 +17,30 @@ export interface TableOption {
 	code: string;
 }
 
-export async function fetchTables(branchId: string): Promise<TableOption[]> {
-	const res = await apiClient.get("/Table/GetTableList", { params: { branchId } });
+function normalizeTableLabel(value: string): string {
+	return value.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/^table/, "");
+}
+
+export function findMatchingTable(
+	tables: TableOption[],
+	tableId: string,
+	tableLabel: string,
+): TableOption | undefined {
+	return tables.find((table) => table.id === tableId) ||
+		tables.find((table) =>
+			[table.name, table.code].some(
+				(value) => value && normalizeTableLabel(value) === normalizeTableLabel(tableLabel),
+			),
+		);
+}
+
+export async function fetchTables(branchId: string, signal?: AbortSignal): Promise<TableOption[]> {
+	const res = await apiClient.get("/Table/GetTableList", { params: { branchId }, signal });
 	return unwrapToArray<TableApiRecord>(res.data)
 		.map((record) => {
 			const id = String(record.tableId ?? record.uidTableId ?? record.id ?? "");
-			const code = String(record.tableCode ?? record.tableNo ?? record.tableNumber ?? "");
-			const name = String(record.tableName ?? (code ? `Table ${code}` : code));
+			const code = String(record.tableNo ?? record.tableNumber ?? record.tableCode ?? "").trim();
+			const name = code || String(record.tableName ?? "").trim();
 			return { id, name, code };
 		})
 		.filter((table) => table.id && table.name);

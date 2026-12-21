@@ -58,10 +58,7 @@ const OrderPreview = ({
 
         <h3>Your order preview</h3>
 
-        <p>
-          Type or speak your order, then select Generate order to see your
-          selected items here.
-        </p>
+        <p>Type or record your order to see your selected items here.</p>
       </section>
     );
   }

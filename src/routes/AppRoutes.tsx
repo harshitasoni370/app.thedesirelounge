@@ -1,5 +1,6 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Navigate, Routes, Route, useLocation } from "react-router-dom";
+import type { MenuView } from "@/components/layout/Header";
 import { HomePage } from "@/pages/HomePage";
 import { CategoriesPage } from "@/pages/CategoriesPage";
 import { CategoryLandingPage } from "@/pages/CategoryLandingPage";
@@ -27,6 +28,7 @@ import SmartOrder from "@/components/smartOrder/SmartOrder";
 export function AppRoutes() {
   const location = useLocation();
   const qrHomeLocationKey = useRef<string | null>(null);
+  const [menuView, setMenuView] = useState<MenuView>("grid");
   const params = new URLSearchParams(location.search);
   const hasForwardedContext =
     Boolean(resolveParam(params, "companyId")) &&
@@ -58,9 +60,15 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route path="/" element={hasQrParams ? <Navigate to={`/categories${location.search}`} /> : <HomePage />} />
-      <Route path="/categories" element={<CategoriesPage />} />
+      <Route
+        path="/categories"
+        element={<CategoriesPage menuView={menuView} onMenuViewChange={setMenuView} />}
+      />
       <Route path="/category" element={<CategoryLandingPage />} />
-      <Route path="/menu" element={<MenuPage />} />
+      <Route
+        path="/menu"
+        element={<MenuPage menuView={menuView} onMenuViewChange={setMenuView} />}
+      />
       <Route path="/cart" element={<CartPage />} />
       <Route path="/checkout" element={<CheckoutPage />} />
       <Route path="/confirm" element={<ConfirmPage />} />

@@ -39,7 +39,13 @@ function MenuContent({
   // (not just the current one). Never blocks the items grid.
   const { categories, isLoading: catLoading } = useCategories(session.branchId, session.companyId);
 
-  const { items, isLoading: itemsLoading, error: itemsError } = useMenuItems(session.branchId, subcategoryId, false);
+  const { items, isLoading: itemsLoading, error: itemsError } = useMenuItems(
+    session.companyId,
+    session.branchId,
+    subcategoryId,
+    false,
+    searchQuery
+  );
 
   const filteredItems = useMemo(() => {
     if (vegFilter === "veg") return items.filter((p) => p.veg);
@@ -86,11 +92,7 @@ function MenuContent({
   const hideDietTabs = isShisha || isDietSpecificSub || isEggSub || isBeverageSub || hasMissingFoodType;
   const visibleItems = hideDietTabs ? items : filteredItems;
   const normalizedSearch = searchQuery.trim().toLocaleLowerCase();
-  const displayedItems = normalizedSearch
-    ? visibleItems.filter((item) =>
-        `${item.name} ${item.description}`.toLocaleLowerCase().includes(normalizedSearch)
-      )
-    : visibleItems;
+  const displayedItems = visibleItems;
 
   return (
     <>
@@ -234,13 +236,18 @@ function MenuContent({
   );
 }
 
-export function MenuPage() {
+export function MenuPage({
+  menuView,
+  onMenuViewChange,
+}: {
+  menuView: MenuView;
+  onMenuViewChange: (view: MenuView) => void;
+}) {
   // subcategoryId travels via router state (useLocation) instead of a
   // URL param, keeping the address bar short. This page is only ever
   // reached by clicking a subcategory tile, so a direct visit/refresh
   // without that state just bounces back to /categories.
   const location = useLocation();
-  const [menuView, setMenuView] = useState<MenuView>("grid");
   const [searchQuery, setSearchQuery] = useState("");
   const { subcategoryId } = (location.state as LocationState) || {};
 
@@ -250,7 +257,7 @@ export function MenuPage() {
     <main className="page menu-page">
       <Header
         menuView={menuView}
-        onMenuViewChange={setMenuView}
+        onMenuViewChange={onMenuViewChange}
         searchQuery={searchQuery}
         onSearchQueryChange={setSearchQuery}
       />

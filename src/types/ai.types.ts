@@ -52,6 +52,9 @@ export interface AiOrderResponse {
   subtotal: number;
   general_instructions: string;
   requires_customer_action: boolean;
+  clarification_question: any;
+  message: string;
+  transcript?: string; // Add this property
 }
 
 // ---- UI types ----

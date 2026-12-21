@@ -42,4 +42,6 @@ export interface MenuItem {
   veg: boolean;
   /** Whether the API supplied a food type for this item. */
   hasFoodType: boolean;
+  restrictedForTakeaway?: boolean;
+  restrictedForDelivery?: boolean;
 }

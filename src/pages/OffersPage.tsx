@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Header } from "@/components/layout/Header";
+import { MenuBack } from "@/components/layout/MenuBack";
 import { getOffers } from "@/api/offer.api";
 import { useSession } from "@/context/SessionContext";
 import { useToast } from "@/context/ToastContext";
@@ -13,18 +14,23 @@ export function OffersPage() {
   const [offers, setOffers] = useState<Offer[]>([]);
   const [selectedOfferId, setSelectedOfferId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
     if (!hasSession) return;
     let cancelled = false;
     setIsLoading(true);
+    setLoadError(null);
+    setOffers([]);
+    setSelectedOfferId(null);
     getOffers(session.companyId, session.branchId)
       .then((nextOffers) => {
         if (!cancelled) setOffers(nextOffers);
       })
       .catch((error) => {
         console.error("Could not load offers", error);
-        if (!cancelled) showToast("Could not load offers right now");
+        if (!cancelled) setLoadError("We couldn’t load offers right now. Please try again.");
       })
       .finally(() => {
         if (!cancelled) setIsLoading(false);
@@ -32,7 +38,7 @@ export function OffersPage() {
     return () => {
       cancelled = true;
     };
-  }, [hasSession, session.branchId, session.companyId, showToast]);
+  }, [hasSession, retryKey, session.branchId, session.companyId]);
 
   const selectedOffer = offers.find((offer) => offer.id === selectedOfferId);
 
@@ -56,6 +62,7 @@ export function OffersPage() {
   return (
     <main className="page offers-page">
       <Header />
+      <MenuBack to="/" label="Back" />
       <div className="offers-page__content">
         <header className="offers-page__intro">
           <p className="checkout__eyebrow">Desire Sheesha Lounge</p>
@@ -65,7 +72,15 @@ export function OffersPage() {
         </header>
 
         {isLoading && <p className="offers-state">Loading today&apos;s offers...</p>}
-        {!isLoading && offers.length === 0 && <p className="offers-state">No offers are available right now.</p>}
+        {!isLoading && loadError && (
+          <div className="offers-state" role="alert">
+            <p>{loadError}</p>
+            <button type="button" className="btn btn-outline" onClick={() => setRetryKey((key) => key + 1)}>
+              Try again
+            </button>
+          </div>
+        )}
+        {!isLoading && !loadError && offers.length === 0 && <p className="offers-state">No offers are available right now.</p>}
         <section className="offer-grid" aria-label="Available offers">
           {offers.map((offer) => {
             const selected = offer.id === selectedOfferId;
@@ -89,9 +104,11 @@ export function OffersPage() {
             );
           })}
         </section>
-        <button type="button" className="btn btn-primary offers-page__continue" onClick={continueToCheckout} disabled={!selectedOffer}>
-          Continue to reservation <span aria-hidden="true">→</span>
-        </button>
+        {!isLoading && !loadError && offers.length > 0 && (
+          <button type="button" className="btn btn-primary offers-page__continue" onClick={continueToCheckout} disabled={!selectedOffer}>
+            Continue to reservation <span aria-hidden="true">→</span>
+          </button>
+        )}
       </div>
     </main>
   );

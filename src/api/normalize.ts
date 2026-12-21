@@ -132,6 +132,19 @@ function hasFoodType(raw: MenuItemApiRecord): boolean {
   return "blnIsVeg" in raw || "isVeg" in raw || "veg" in raw;
 }
 
+function normalizeRestriction(raw: MenuItemApiRecord, keys: string[]): boolean {
+  for (const key of keys) {
+    const value = raw[key as keyof MenuItemApiRecord];
+    if (typeof value === "boolean") return value;
+    if (value === 1 || value === 0) return value === 1;
+    if (typeof value === "string") {
+      if (["true", "1", "yes"].includes(value.trim().toLowerCase())) return true;
+      if (["false", "0", "no"].includes(value.trim().toLowerCase())) return false;
+    }
+  }
+  return false;
+}
+
 export function normalizeMenuItem(raw: MenuItemApiRecord): MenuItem {
   const rawPrice =
     raw.currentPrice ?? raw.basePrice ?? raw.salePrice ?? raw.sellingPrice ?? raw.decPrice ?? raw.price ?? raw.rate ?? raw.mrp ?? 0;
@@ -148,6 +161,8 @@ export function normalizeMenuItem(raw: MenuItemApiRecord): MenuItem {
     image: (raw.imagePath as string) ?? (raw.image as string) ?? (raw.imageUrl as string) ?? null,
     veg: parseVeg(raw),
     hasFoodType: hasFoodType(raw),
+    restrictedForTakeaway: normalizeRestriction(raw, ["restrictedForTakeaway", "noTakeaway", "notAllowedForTakeaway"]),
+    restrictedForDelivery: normalizeRestriction(raw, ["restrictedForDelivery", "noDelivery", "notAllowedForDelivery"]),
   };
 }
 

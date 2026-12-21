@@ -124,6 +124,44 @@ const SmartOrder = () => {
     );
   };
 
+  const handleOrderResponse = (response: AiOrderResponse) => {
+    setError("");
+    setOrderItems([]);
+    setClarifications([]);
+    setGeneralInstructions("");
+    setNotices([]);
+
+    if (response.status === "clarification_required") {
+      setError(
+        response.clarification_question ||
+          "Please clarify your order and try again.",
+      );
+      return;
+    }
+
+    if (!response.success) {
+      setError(response.message || "Order parsing failed.");
+      return;
+    }
+
+    const { matched, clarifications, notices } = mapResponseItems(
+      response.items ?? [],
+    );
+
+    setOrderItems(matched);
+    setClarifications(clarifications);
+    setGeneralInstructions(response.general_instructions ?? "");
+    setNotices(notices);
+
+    if (
+      matched.length === 0 &&
+      clarifications.length === 0 &&
+      notices.length === 0
+    ) {
+      setError("We couldn't find anything on the menu. Please try again.");
+    }
+  };
+
   const handleGenerateOrder = async (text: string) => {
     if (loading || busy || cartBusy) return;
     if (!companyId || !branchId) {
@@ -147,35 +185,36 @@ const SmartOrder = () => {
         { timeout: 180000 },
       );
 
-      const response = data as AiOrderResponse & {
-        status?: string;
-        clarification_question?: string;
-      };
-      if (response.status === "clarification_required") {
-        setError(
-          response.clarification_question ||
-            "Please clarify your order and try again.",
-        );
-        return;
-      }
-      if (!data.success) throw new Error("Order parsing failed");
+      // const response = data as AiOrderResponse & {
+      //   status?: string;
+      //   clarification_question?: string;
+      // };
+      // if (response.status === "clarification_required") {
+      //   setError(
+      //     response.clarification_question ||
+      //       "Please clarify your order and try again.",
+      //   );
+      //   return;
+      // }
+      // if (!data.success) throw new Error("Order parsing failed");
 
-      const { matched, clarifications, notices } = mapResponseItems(
-        data.items ?? [],
-      );
-      setOrderItems(matched);
-      setClarifications(clarifications);
-      setGeneralInstructions(data.general_instructions ?? "");
-      setNotices(notices);
+      // const { matched, clarifications, notices } = mapResponseItems(
+      //   data.items ?? [],
+      // );
+      // setOrderItems(matched);
+      // setClarifications(clarifications);
+      // setGeneralInstructions(data.general_instructions ?? "");
+      // setNotices(notices);
 
       // Only show a generic error if there's nothing at all to show
-      if (
-        matched.length === 0 &&
-        clarifications.length === 0 &&
-        notices.length === 0
-      ) {
-        setError("We couldn't find anything on the menu. Please try again.");
-      }
+      // if (
+      //   matched.length === 0 &&
+      //   clarifications.length === 0 &&
+      //   notices.length === 0
+      // ) {
+      //   setError("We couldn't find anything on the menu. Please try again.");
+      // }
+      handleOrderResponse(data);
     } catch (err) {
       console.error("Order generation failed:", err);
       setError("We couldn't read your order. Please try again.");
@@ -281,12 +320,16 @@ const SmartOrder = () => {
   useEffect(() => {
     if (
       !loading &&
-      (orderItems.length || clarifications.length) &&
+      !busy &&
+      (orderItems.length || clarifications.length || notices.length) &&
       window.matchMedia("(max-width: 768px)").matches
     ) {
-      previewRef.current?.scrollIntoView({ block: "start", behavior: "auto" });
+      previewRef.current?.scrollIntoView({
+        block: "start",
+        behavior: "smooth",
+      });
     }
-  }, [loading]);
+  }, [loading, busy, orderItems.length, clarifications.length, notices.length]);
 
   const invalidatePreview = () => {
     setOrderItems([]);
@@ -312,17 +355,13 @@ const SmartOrder = () => {
           <div>
             <OrderTextInput
               onGenerate={handleGenerateOrder}
+              onOrderGenerated={handleOrderResponse}
               loading={loading || cartBusy}
               companyId={companyId}
               branchId={branchId}
               onBusyChange={setBusy}
               onEdit={invalidatePreview}
             />
-            {error && (
-              <p className="ai-message ai-message--error" role="alert">
-                {error}
-              </p>
-            )}
             {error && (
               <p className="ai-message ai-message--error" role="alert">
                 {error}

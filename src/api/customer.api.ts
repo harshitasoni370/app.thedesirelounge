@@ -27,6 +27,21 @@ export interface CustomerLookupResult {
   guestCount?: number;
 }
 
+export function getCustomerLookupErrorMessage(error: unknown): string {
+  if (typeof error === "object" && error !== null && "response" in error) {
+    const response = (error as { response?: { data?: unknown } }).response;
+    if (typeof response?.data === "object" && response.data !== null) {
+      const data = response.data as Record<string, unknown>;
+      for (const key of ["message", "Message", "error", "title"]) {
+        const message = data[key];
+        if (typeof message === "string" && message.trim()) return message.trim();
+      }
+    }
+  }
+
+  return "Could not verify this number. Please try again.";
+}
+
 /**
  * POST /Customer/getcustomerbymobile
  *

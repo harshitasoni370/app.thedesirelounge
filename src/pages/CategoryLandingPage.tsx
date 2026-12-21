@@ -6,6 +6,7 @@ import { Loader, ErrorState } from "@/components/ui/StatusStates";
 import { SessionGate } from "@/components/layout/SessionGate";
 import { useSession } from "@/context/SessionContext";
 import { useCategoryDetail } from "@/hooks/useCategoryDetail";
+import { getImageUrl } from "@/utils/imageUrl";
 
 interface LocationState {
   categoryId?: string;
@@ -34,7 +35,7 @@ function CategoryLandingContent({ categoryId }: { categoryId: string }) {
             id={sub.id}
             name={sub.name}
             icon={sub.icon}
-            image={sub.image}
+            image={getImageUrl(sub.image)}
             href="/menu"
             state={{ subcategoryId: sub.id, categoryId: category.id }}
           />

@@ -32,3 +32,11 @@ export function writeSession<T>(key: string, value: T): void {
     // ignore
   }
 }
+
+export function removeSession(key: string): void {
+  try {
+    sessionStorage.removeItem(key);
+  } catch {
+    // ignore
+  }
+}

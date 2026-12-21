@@ -56,9 +56,9 @@ export function HomePage() {
               <path d="M11 5v14M13 5v14" strokeLinecap="round" />
             </svg>
           </Link>
-          <Link to="/offers" className="btn btn-outline hero-anim" onClick={handleMenuNavigation}>
+          {/* <Link to="/offers" className="btn btn-outline hero-anim" onClick={handleMenuNavigation}>
             View Exclusive Offers
-          </Link>
+          </Link> */}
           {(websiteConfig?.address || (websiteConfig?.phone && phoneNumber)) && (
             <address className="hero__contact hero-anim">
               {websiteConfig.address && <span>{websiteConfig.address}</span>}
