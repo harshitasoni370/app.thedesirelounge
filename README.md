@@ -115,8 +115,10 @@ collection (method, path, and payload shape).
 | `/Cart/getcartitems/{cartId}` | GET | Re-hydrates the cart on page load. |
 | `/Cart/order` | POST | Body: `{ cartId, firstName, lastName, CountryCode, mobile, dob, guestCount }`. (Fixed — this app previously posted to `/Order/order`.) |
 | `/Order/getOrderConfirmationID` | GET | Query: `?orderId=...`. Returns `{ order, items }` directly (not wrapped in the usual envelope). |
+| `/customer/guest` | POST | Body: `{ companyId, deviceId }`. The returned customer ID is used for anonymous reservations and orders. |
 | `/Customer/getcustomerbymobile` | POST | Body: `{ CountryCode, mobile, companyId }`. Used by the "Returning Guest" tab at checkout. |
-| `/Reservation/CraeteReservation` | POST | Body: `{ companyId, branchId, tableId, guestName, mobile, email, guestCount, reservationDateTime, specialRequest }`. Not currently wired into any page/form. (Typo "Craete" is in the live API's own path.) |
+| `/Dropdown/GetPublicMasterLookup` | GET | Query: `{ categoryId, companyId, branchId }`. Loads active public lookup options such as order types and private-experience selections; submit forms use each option's `id`. |
+| `/Reservation/CraeteReservation` | POST | Body: `{ companyId, branchId, moduleId, customerId, guestCount, reservationDateTime, reservationTitle, tableId, specialRequest, extraDetails, deviceId }`. (Typo "Craete" is in the live API's own path.) |
 
 Since there's no "get one category" or "get one subcategory by its own
 id" endpoint confirmed to work:

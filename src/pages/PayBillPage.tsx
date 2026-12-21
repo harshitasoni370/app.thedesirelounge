@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Header } from "@/components/layout/Header";
 import { MenuBack } from "@/components/layout/MenuBack";
 import { NavIcon } from "@/components/ui/Icon";
@@ -12,6 +12,7 @@ const ORDER_KEY = "ff_last_order_v1";
 type PaymentMethod = "online" | "cash";
 
 export function PayBillPage() {
+  const navigate = useNavigate();
   const [order] = useState<PlacedOrder | null>(() => readLocal<PlacedOrder | null>(ORDER_KEY, null));
   const [method, setMethod] = useState<PaymentMethod>("online");
   const [message, setMessage] = useState("");
@@ -35,10 +36,13 @@ export function PayBillPage() {
   const table = order.tableNumber || order.customer.table;
 
   const handleContinue = () => {
+    if (method === "online") {
+      navigate("/afs-payment-demo");
+      return;
+    }
+
     setMessage(
-      method === "online"
-        ? "AFS checkout is not connected yet. No payment has been taken. Please contact the restaurant or pay at the table."
-        : "Cash at table selected. Please pay the restaurant team directly; this page has not recorded a payment."
+      "Cash at table selected. Please pay the restaurant team directly; this page has not recorded a payment."
     );
   };
 
@@ -49,9 +53,9 @@ export function PayBillPage() {
 
       <div className="payment-shell">
         <header className="payment-heading">
-          <p className="checkout__eyebrow">Secure checkout</p>
+          <p className="checkout__eyebrow">Payment preview</p>
           <h1>Pay your bill</h1>
-          <p>Choose how you would like to settle your dine-in order.</p>
+          <p>Choose how you would like to settle your order.</p>
           <span className="checkout__ornament" aria-hidden="true" />
         </header>
 
@@ -79,7 +83,7 @@ export function PayBillPage() {
             <span className="payment-method__icon" aria-hidden="true">↗</span>
             <span className="payment-method__copy">
               <strong>Pay online</strong>
-              <small>Card and other secure options via AFS</small>
+              <small>Card and other payment options via AFS</small>
             </span>
             <span className="payment-method__tag">AFS</span>
           </label>
@@ -103,11 +107,11 @@ export function PayBillPage() {
         {message && <p className="payment-message" role="status">{message}</p>}
 
         <button type="button" className="btn btn-primary btn-block payment-submit" onClick={handleContinue}>
-          {method === "online" ? `Pay ${formatAED(order.total)}` : "Choose cash at table"}
+          {method === "online" ? `Open AFS demo · ${formatAED(order.total)}` : "Choose cash at table"}
           <span aria-hidden="true">→</span>
         </button>
         <p className="payment-disclaimer">
-          These payment options are a screen preview. Admin-configured options and online payments will be enabled after the payment APIs are connected.
+          Online checkout is a demo only. No payment is processed until the payment API is connected.
         </p>
 
         <section className="payment-order-summary" aria-label="Order summary">

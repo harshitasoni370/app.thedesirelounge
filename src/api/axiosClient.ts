@@ -169,11 +169,12 @@ apiClient.interceptors.response.use(
       return Promise.reject(error);
     }
     // Centralized place to log/report API failures.
+    const isGoogleLogin = /\/GoogleAuth\/Googlelogin/i.test(error?.config?.url || "");
     console.error("[API ERROR]", error?.config?.url, error?.message, {
       status: error?.response?.status,
-      response: error?.response?.data,
+      response: isGoogleLogin ? "[REDACTED]" : error?.response?.data,
       sentHeaders: error?.config?.headers,
-      sentBody: error?.config?.data,
+      sentBody: isGoogleLogin ? "[REDACTED]" : error?.config?.data,
     });
     return Promise.reject(error);
   }

@@ -304,20 +304,14 @@ export interface CustomerRecord {
 
 /* --------------------------- Reservation ------------------------------ */
 
-/** POST /Reservation/CraeteReservation — confirmed request shape from Postman (note the typo is in the live API path itself). */
+/** POST /Reservation/CraeteReservation (the live API path contains this typo). */
 export interface CreateReservationRequest {
   companyId: string;
   branchId: string;
   moduleId: string | null;
-  isWaiterCall?: boolean;
-  reservationCategory?: string;
-  guestName: string;
-  countryCode: string;
-  mobile: string;
-  email?: string;
-  dateOfBirth?: string | null;
+  customerId: string | null;
   guestCount: number;
-  /** ISO 8601 datetime, e.g. "2026-08-20T08:30:00Z". */
+  /** Local reservation datetime formatted as ISO-like date and time. */
   reservationDateTime: string;
   reservationTitle?: string | null;
   tableId?: string;

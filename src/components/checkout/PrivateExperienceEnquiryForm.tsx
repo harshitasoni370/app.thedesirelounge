@@ -15,7 +15,7 @@ interface Props {
   customer: CustomerProfile | null;
   companyId: string;
   branchId: string;
-  moduleId: string;
+  eventTypeId: string;
   defaultCountryCode: string;
   today: string;
   initialEventType?: string;
@@ -26,7 +26,7 @@ export function PrivateExperienceEnquiryForm({
   customer,
   companyId,
   branchId,
-  moduleId,
+  eventTypeId,
   defaultCountryCode,
   today,
   initialEventType = "",
@@ -65,9 +65,9 @@ export function PrivateExperienceEnquiryForm({
   const countryCode = `+${getCountryCallingCode(country)}`;
 
   useEffect(() => {
-    if (!branchId) {
+    if (!companyId || !branchId) {
       setOptions(null);
-      setOptionsError("Restaurant branch details are not available. Please reload and try again.");
+      setOptionsError("Restaurant details are not available. Please reload and try again.");
       setLoadingOptions(false);
       return;
     }
@@ -80,7 +80,7 @@ export function PrivateExperienceEnquiryForm({
     setContactMethodId("");
     setLoadingOptions(true);
     setOptionsError("");
-    fetchPrivateExperienceOptions(branchId, controller.signal)
+    fetchPrivateExperienceOptions(companyId, branchId, controller.signal)
       .then((loadedOptions) => {
         if (!controller.signal.aborted) setOptions(loadedOptions);
       })
@@ -95,7 +95,7 @@ export function PrivateExperienceEnquiryForm({
       });
 
     return () => controller.abort();
-  }, [branchId, optionsRetry]);
+  }, [branchId, companyId, optionsRetry]);
 
   useEffect(() => {
     if (initialPackageName) setPackageName(initialPackageName);
@@ -119,22 +119,24 @@ export function PrivateExperienceEnquiryForm({
       const result = await submitPrivateExperienceBooking({
         companyId,
         branchId,
-        name: name.trim(),
+        eventTypeId,
+        customerName: name.trim(),
         countryCode,
         mobile: mobile.replace(/\D/g, ""),
         email: email.trim(),
-        eventTypes: [moduleId],
         locationTypeId,
-        address: eventAddress.trim(),
-        mapsUrl: mapsUrl.trim(),
+        eventAddress: eventAddress.trim(),
+        googleMapsUrl: mapsUrl.trim() || null,
         eventDate,
         startTime: `${startTime}:00`,
         endTime: endTime ? `${endTime}:00` : null,
         guestCount: Number(guestCount),
-        services,
+        serviceIds: services,
         budgetId: budgetId || null,
-        packageName: packageName.trim(),
-        requirements: additionalRequirements.trim(),
+        additionalRequirements: [
+          packageName.trim() ? `Package: ${packageName.trim()}` : "",
+          additionalRequirements.trim(),
+        ].filter(Boolean).join("\n"),
         contactMethodId,
         termsAccepted: true,
       });
@@ -230,13 +232,13 @@ export function PrivateExperienceEnquiryForm({
           <select
             id="private-event-type"
             className="form-select"
-            value={moduleId}
-            disabled={!moduleId}
+            value={eventTypeId}
+            disabled={!eventTypeId}
             onChange={() => undefined}
             required
           >
-            {!moduleId && <option value="">Select event type</option>}
-            {moduleId && <option value={moduleId}>{initialEventType || "Selected module"}</option>}
+            {!eventTypeId && <option value="">Select event type</option>}
+            {eventTypeId && <option value={eventTypeId}>{initialEventType || "Selected event type"}</option>}
           </select>
         </div>
 

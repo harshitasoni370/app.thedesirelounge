@@ -121,7 +121,17 @@ export function CustomerAddressBook({
       .catch((loadError: unknown) => {
         if (controller.signal.aborted) return;
         console.error("Could not load customer addresses", loadError);
-        setError(loadError instanceof Error ? loadError.message : "Could not load your saved addresses.");
+        const status =
+          typeof loadError === "object" && loadError !== null && "response" in loadError
+            ? (loadError as { response?: { status?: number } }).response?.status
+            : undefined;
+        setError(
+          status === 401
+            ? "Your sign-in could not be verified. Please sign in again to load saved addresses."
+            : loadError instanceof Error
+              ? loadError.message
+              : "Could not load your saved addresses."
+        );
       })
       .finally(() => {
         if (!controller.signal.aborted) setIsLoading(false);

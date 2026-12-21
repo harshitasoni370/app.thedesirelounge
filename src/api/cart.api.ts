@@ -9,6 +9,25 @@ export interface AddCartResult {
   cartItemId: string | null;
 }
 
+export function getCartMutationErrorMessage(error: unknown): string {
+  if (typeof error === "object" && error !== null && "response" in error) {
+    const response = (error as { response?: { data?: unknown } }).response;
+    const data = response?.data;
+    if (data && typeof data === "object") {
+      const record = data as Record<string, unknown>;
+      for (const key of ["message", "Message", "error", "Error", "detail", "title"]) {
+        const message = record[key];
+        if (typeof message === "string" && message.trim()) return message.trim();
+      }
+    }
+  }
+
+  if (error instanceof Error && error.message.trim() && !/^request failed with status code \d+$/i.test(error.message.trim())) {
+    return error.message.trim();
+  }
+  return "Could not add this item to your cart. Please try again.";
+}
+
 /**
  * POST /Cart/addcart
  *

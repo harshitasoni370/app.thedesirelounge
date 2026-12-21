@@ -1,8 +1,50 @@
 import { apiClient } from "./axiosClient";
+import { assertApiSuccess } from "./normalize";
 import type {
   CustomerRecord,
   GetCustomerByMobileRequest,
 } from "@/types/api.types";
+
+export async function createGuest(params: {
+  companyId: string;
+  deviceId: string;
+}): Promise<string> {
+  const res = await apiClient.post("/customer/guest", params);
+  assertApiSuccess(res.data);
+
+  const findCustomerId = (payload: unknown, depth = 0): string | null => {
+    if (depth > 5 || payload == null) return null;
+    if (Array.isArray(payload)) {
+      for (const item of payload) {
+        const customerId = findCustomerId(item, depth + 1);
+        if (customerId) return customerId;
+      }
+      return null;
+    }
+    if (typeof payload !== "object") return null;
+
+    const record = payload as Record<string, unknown>;
+    for (const key of ["customerId", "uidCustomerId"]) {
+      const actualKey = Object.keys(record).find((candidate) => candidate.toLowerCase() === key.toLowerCase());
+      const value = actualKey ? record[actualKey] : undefined;
+      if (typeof value === "string" && value.trim()) return value.trim();
+    }
+    for (const key of ["data", "result", "customer"]) {
+      const actualKey = Object.keys(record).find((candidate) => candidate.toLowerCase() === key.toLowerCase());
+      const customerId = findCustomerId(actualKey ? record[actualKey] : undefined, depth + 1);
+      if (customerId) return customerId;
+    }
+    const idKey = Object.keys(record).find((candidate) => candidate.toLowerCase() === "id");
+    const id = idKey ? record[idKey] : undefined;
+    return typeof id === "string" && id.trim() ? id.trim() : null;
+  };
+
+  const customerId = findCustomerId(res.data);
+  if (!customerId) {
+    throw new Error("The guest API did not return a customer ID.");
+  }
+  return customerId;
+}
 
 function normalizeDob(
   raw: string | null | undefined

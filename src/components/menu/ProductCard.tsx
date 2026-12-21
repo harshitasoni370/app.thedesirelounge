@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useCart } from "@/context/CartContext";
 import { useToast } from "@/context/ToastContext";
+import { getCartMutationErrorMessage } from "@/api/cart.api";
 import { formatAED } from "@/utils/format";
 import type { MenuItem } from "@/types/menu.types";
 import staticImage from "@/assets/images/staticimage.jpg";
@@ -27,9 +28,20 @@ export function ProductCartAction({ product }: { product: MenuItem }) {
   const plainCartItem = productCartItems.find((item) => !item.variant);
   const variantCartItems = productCartItems.filter((item) => item.variant);
 
+  const addProduct = (item: MenuItem, quantity: number, successMessage: string, onSuccess?: () => void) => {
+    void addToCart(item, quantity)
+      .then(() => {
+        showToast(successMessage);
+        onSuccess?.();
+      })
+      .catch((error: unknown) => {
+        console.error("Could not add item to cart", error);
+        showToast(getCartMutationErrorMessage(error));
+      });
+  };
+
   const handleAdd = () => {
-    addToCart(product);
-    showToast(`${product.name} added to cart`);
+    addProduct(product, 1, `${product.name} added to cart`);
   };
 
   const openSizePicker = () => {
@@ -45,10 +57,15 @@ export function ProductCartAction({ product }: { product: MenuItem }) {
       variant,
       price,
     };
-    addToCart(sizedProduct, portionQuantity);
-    showToast(`${portionQuantity} ${variant} portion${portionQuantity === 1 ? "" : "s"} of ${product.name} added to cart`);
-    setSizePickerOpen(false);
-    setPortionQuantity(1);
+    addProduct(
+      sizedProduct,
+      portionQuantity,
+      `${portionQuantity} ${variant} portion${portionQuantity === 1 ? "" : "s"} of ${product.name} added to cart`,
+      () => {
+        setSizePickerOpen(false);
+        setPortionQuantity(1);
+      }
+    );
   };
 
   useEffect(() => {
@@ -101,7 +118,7 @@ export function ProductCartAction({ product }: { product: MenuItem }) {
             <button
               type="button"
               aria-label={`Increase ${product.name} quantity`}
-              onClick={() => addToCart(product)}
+              onClick={() => handleAdd()}
             >
               +
             </button>
@@ -131,13 +148,13 @@ export function ProductCartAction({ product }: { product: MenuItem }) {
                       <button
                         type="button"
                         aria-label={`Increase ${label} quantity`}
-                        onClick={() => addToCart({
-                          ...product,
-                          id: `${product.id}::${label.toLowerCase()}`,
-                          menuItemId: product.id,
-                          variant: label,
-                          price,
-                        })}
+                        onClick={() => addProduct({
+                            ...product,
+                            id: `${product.id}::${label.toLowerCase()}`,
+                            menuItemId: product.id,
+                            variant: label,
+                            price,
+                          }, 1, `${label} portion of ${product.name} added to cart`)}
                       >
                         +
                       </button>

@@ -1,26 +1,42 @@
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Header } from "@/components/layout/Header";
 import { MenuBack } from "@/components/layout/MenuBack";
 import { CartItemRow } from "@/components/cart/CartItemRow";
 import { NavIcon } from "@/components/ui/Icon";
 import { useCart } from "@/context/CartContext";
+import { useCustomerAuth } from "@/context/CustomerAuthContext";
+import { useSession } from "@/context/SessionContext";
 import { useToast } from "@/context/ToastContext";
 
 export function CartPage() {
   const { items } = useCart();
+  const { customer } = useCustomerAuth();
+  const { session, deviceId } = useSession();
   const { showToast } = useToast();
+  const location = useLocation();
   const navigate = useNavigate();
 
-  // "Order Now" hands off to /checkout, which collects guest details and
-  // then actually calls the Cart/order API (see CheckoutPage.placeOrder) —
-  // it also sends the WhatsApp notification once the order is placed, so
-  // that doesn't need to happen here too.
+  // Keep the existing sign-in step before checkout; guests can choose
+  // "Continue as Guest" from that screen.
   const handleCheckout = () => {
     if (items.length === 0) {
       showToast("Add something delicious first");
       return;
     }
-    navigate("/checkout");
+    const params = new URLSearchParams(location.search);
+    if (session.companyId) params.set("companyId", session.companyId);
+    if (session.branchId) params.set("branchId", session.branchId);
+    if (session.tableId) params.set("tableId", session.tableId);
+    if (session.tableNumber) params.set("tableNumber", session.tableNumber);
+    if (session.sessionId) params.set("sessionId", session.sessionId);
+    if (deviceId) params.set("deviceId", deviceId);
+    params.delete("guest");
+    if (customer) params.delete("auth");
+    else params.set("auth", "login");
+    navigate({
+      pathname: "/checkout",
+      search: params.size ? `?${params.toString()}` : "",
+    });
   };
 
   return (

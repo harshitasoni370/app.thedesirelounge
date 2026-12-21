@@ -9,6 +9,7 @@ import {
 } from "react";
 import {
   getCustomerProfile,
+  loginWithGoogle as loginWithGoogleApi,
   logoutCustomer,
   normalizeCustomerProfile,
   sendCustomerOtp,
@@ -42,6 +43,7 @@ interface CustomerAuthContextValue {
   isLoading: boolean;
   requestOtp: (input: CustomerOtpInput) => Promise<void>;
   verifyOtp: (input: CustomerOtpInput & { otp: string }) => Promise<void>;
+  loginWithGoogle: (idToken: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -59,6 +61,44 @@ function isStoredSession(value: unknown): value is StoredCustomerSession {
   if (!value || typeof value !== "object") return false;
   const record = value as Record<string, unknown>;
   return typeof record.token === "string" && Boolean(record.token);
+}
+
+function getGoogleProfileFallback(idToken: string): CustomerProfileFallback {
+  const encodedPayload = idToken.split(".")[1];
+  if (!encodedPayload) {
+    console.warn("Google returned an ID token without a profile payload.");
+    return {};
+  }
+
+  try {
+    const base64 = encodedPayload.replace(/-/g, "+").replace(/_/g, "/");
+    const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "="));
+    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+    const payload: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      throw new Error("Google ID token profile payload is not an object.");
+    }
+
+    const claims = payload as Record<string, unknown>;
+    const readClaim = (key: string) => {
+      const value = claims[key];
+      return typeof value === "string" ? value.trim() : "";
+    };
+    const name = readClaim("name");
+    const nameParts = name.split(/\s+/).filter(Boolean);
+    const firstName = readClaim("given_name") || nameParts[0] || "";
+    const lastName = readClaim("family_name") || nameParts.slice(1).join(" ");
+
+    return {
+      firstName,
+      lastName,
+      name,
+      email: readClaim("email"),
+    };
+  } catch (error) {
+    console.warn("Could not read the Google profile from its ID token.", error);
+    return {};
+  }
 }
 
 function getErrorStatus(error: unknown): number | undefined {
@@ -181,7 +221,7 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
     setToken(stored.token);
     setIsLoading(true);
 
-    getCustomerProfile(stored.token, controller.signal)
+    getCustomerProfile(stored.token, controller.signal, stored.profile)
       .then((profile) => {
         if (controller.signal.aborted) return;
         const next: StoredCustomerSession = {
@@ -376,6 +416,18 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
     persistAuthenticatedSession(verified, input);
   }, [companyId, persistAuthenticatedSession]);
 
+  const loginWithGoogle = useCallback(async (idToken: string) => {
+    if (!companyId) throw new Error("Restaurant details are not ready. Please try again.");
+    if (!idToken.trim()) throw new Error("Google did not provide a valid sign-in token.");
+
+    const authenticated = await loginWithGoogleApi({
+      companyId,
+      branchId: null,
+      idToken,
+    });
+    persistAuthenticatedSession(authenticated, getGoogleProfileFallback(idToken));
+  }, [companyId, persistAuthenticatedSession]);
+
   const logout = useCallback(async () => {
     const currentToken = token;
     writeLocal(storageKey, null);
@@ -395,8 +447,8 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
   }, [clearTableSelection, companyId, storageKey, token]);
 
   const value = useMemo(
-    () => ({ customer, token, isLoading, requestOtp, verifyOtp, logout }),
-    [customer, token, isLoading, requestOtp, verifyOtp, logout]
+    () => ({ customer, token, isLoading, requestOtp, verifyOtp, loginWithGoogle, logout }),
+    [customer, token, isLoading, requestOtp, verifyOtp, loginWithGoogle, logout]
   );
 
   return <CustomerAuthContext.Provider value={value}>{children}</CustomerAuthContext.Provider>;

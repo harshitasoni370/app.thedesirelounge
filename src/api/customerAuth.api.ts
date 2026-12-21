@@ -20,6 +20,7 @@ export interface CustomerAuthResult {
 export interface CustomerProfileFallback {
   firstName?: string;
   lastName?: string;
+  name?: string;
   countryCode?: string;
   mobile?: string;
   email?: string;
@@ -42,6 +43,12 @@ interface CustomerOtpVerifyRequest {
   countryCode: string;
   mobile: string;
   otp: string;
+}
+
+interface GoogleLoginRequest {
+  companyId: string;
+  branchId: string | null;
+  idToken: string;
 }
 
 function responseLayers(payload: unknown): Record<string, unknown>[] {
@@ -181,7 +188,7 @@ export function normalizeCustomerProfile(
   const name = normalizeCustomerName(
     firstName,
     lastName,
-    readString(layers, ["name", "Name", "fullName", "FullName"]),
+    readString(layers, ["name", "Name", "fullName", "FullName"]) || fallback.name,
   );
 
   return {
@@ -241,24 +248,36 @@ export async function verifyCustomerOtp(payload: CustomerOtpVerifyRequest): Prom
   return { token, profile: normalizeCustomerProfile(response.data) };
 }
 
+export async function loginWithGoogle(payload: GoogleLoginRequest): Promise<CustomerAuthResult> {
+  const response = await apiClient.post("/GoogleAuth/Googlelogin", payload);
+  const error = getCustomerAuthError(response.data, "Google sign-in failed. Please try again.");
+  if (error) throw new Error(error);
+
+  const token = extractCustomerToken(response.data);
+  if (!token) throw new Error("Google sign-in succeeded, but no customer token was returned.");
+
+  return { token, profile: normalizeCustomerProfile(response.data) };
+}
+
 export async function getCustomerProfile(
   token: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  fallback: CustomerProfileFallback = {},
 ): Promise<CustomerProfile> {
   const response = await apiClient.get("/customer/myprofile", {
-    headers: { "X-Customer-Token": token },
+    headers: { Authorization: `Bearer ${token}` },
     signal,
   });
   const error = getCustomerAuthError(response.data, "Could not load the customer profile.");
   if (error) throw new Error(error);
-  return normalizeCustomerProfile(response.data);
+  return normalizeCustomerProfile(response.data, fallback);
 }
 
 export async function logoutCustomer(token: string): Promise<void> {
   const response = await apiClient.post(
     "/customer/logout",
     undefined,
-    { headers: { "X-Customer-Token": token } }
+    { headers: { Authorization: `Bearer ${token}` } }
   );
   const error = getCustomerAuthError(response.data, "Could not log out.");
   if (error) throw new Error(error);
