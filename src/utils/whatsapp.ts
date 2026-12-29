@@ -102,7 +102,7 @@ export function buildPrivateExperienceWhatsAppMessage(params: {
   services?: string[];
   budget?: string;
   contactMethod?: string;
-  additionalRequirements?: string;
+  additionalRequirements?: string[];
 }): string {
   const lines = [
     `New Private Experience Enquiry — ${params.restaurantName || "The Desire Lounge"}`,
