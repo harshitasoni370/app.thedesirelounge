@@ -36,6 +36,8 @@ export const URLS = {
     imageBase: import.meta.env.VITE_IMAGE_BASE_URL || defaults.imageBaseUrl,
     orderByText:`${import.meta.env.VITE_AI_URL}/text`,
     orderByVoice:`${import.meta.env.VITE_AI_URL}/voice`,
+    commonDropdown:`/Dropdown/DropDownMaster`,
+    fetchBudget:"/Dropdown/BookingPkgAndBudget"
   },
   assets: {
     logo: `${import.meta.env.VITE_IMAGE_BASE_URL || defaults.imageBaseUrl}/DES/Image/Logo/logo.webp`,

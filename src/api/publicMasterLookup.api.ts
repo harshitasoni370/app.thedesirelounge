@@ -1,5 +1,6 @@
 import { apiClient } from "@/api/axiosClient";
 import { assertApiSuccess } from "@/api/normalize";
+import { URLS } from "@/config/urls";
 
 const CATEGORY_IDS = {
   ACCOUNT_TYPE: "befac674-d36d-4969-b475-22cab4338f9f",
@@ -31,25 +32,31 @@ type ApiRecord = Record<string, unknown>;
 
 function asRecord(value: unknown): ApiRecord | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? value as ApiRecord
+    ? (value as ApiRecord)
     : null;
 }
 
 function getValue(record: ApiRecord, ...keys: string[]): unknown {
   const wanted = new Set(keys.map((key) => key.toLowerCase()));
-  const key = Object.keys(record).find((candidate) => wanted.has(candidate.toLowerCase()));
+  const key = Object.keys(record).find((candidate) =>
+    wanted.has(candidate.toLowerCase()),
+  );
   return key ? record[key] : undefined;
 }
 
 function getString(record: ApiRecord, ...keys: string[]): string {
   const value = getValue(record, ...keys);
-  return typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
+  return typeof value === "string" || typeof value === "number"
+    ? String(value).trim()
+    : "";
 }
 
 function findRecords(payload: unknown, depth = 0): ApiRecord[] {
   if (depth > 5) return [];
   if (Array.isArray(payload)) {
-    return payload.map(asRecord).filter((record): record is ApiRecord => record !== null);
+    return payload
+      .map(asRecord)
+      .filter((record): record is ApiRecord => record !== null);
   }
 
   const record = asRecord(payload);
@@ -91,10 +98,61 @@ export async function fetchPublicMasterLookup(
       name: getString(record, "name"),
       status: getString(record, "status"),
     }))
-    .filter((option) =>
-      option.id &&
-      option.name &&
-      (!option.status || option.status.toLowerCase() === "active")
+    .filter(
+      (option) =>
+        option.id &&
+        option.name &&
+        (!option.status || option.status.toLowerCase() === "active"),
     )
     .map(({ id, name }) => ({ id, name }));
+}
+
+export async function fetchDropdown(
+  type: string,
+  branchId: string,
+): Promise<PublicMasterOption[]> {
+  if (!type || !branchId) {
+    throw new Error("Restaurant company and branch details are not available.");
+  }
+
+  const response = await apiClient.get(URLS.api.commonDropdown, {
+    params: {
+      type,
+      branchId,
+    },
+  });
+  assertApiSuccess(response.data);
+
+  return findRecords(response.data)
+    .map((record) => ({
+      id: getString(record, "id"),
+      name: getString(record, "name"),
+      status: getString(record, "status"),
+    }))
+    .filter(
+      (option) =>
+        option.id &&
+        option.name &&
+        (!option.status || option.status.toLowerCase() === "active"),
+    )
+    .map(({ id, name }) => ({ id, name }));
+}
+
+export async function fetchBudgetDropdown(
+  bookingEventType: string,
+  branchId: string,
+): Promise<PublicMasterOption[]> {
+  if (!bookingEventType || !branchId) {
+    throw new Error("Restaurant company and branch details are not available.");
+  }
+
+  const response = await apiClient.get(URLS.api.fetchBudget, {
+    params: {
+      bookingEventType,
+      branchId,
+    },
+  });
+  const result = response.data?.data;
+  assertApiSuccess(result);
+  return result;
 }
