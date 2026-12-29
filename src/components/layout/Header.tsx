@@ -11,7 +11,11 @@ import { useAppSelector } from "@/store/hooks";
 import { selectQrContext } from "@/store/slices/qrContextSlice";
 import { useCustomerAuth } from "@/context/CustomerAuthContext";
 import { useToast } from "@/context/ToastContext";
-import { fetchTables, findMatchingTable, type TableOption } from "@/api/table.api";
+import {
+  fetchTables,
+  findMatchingTable,
+  type TableOption,
+} from "@/api/table.api";
 import { getCustomerAuthErrorMessage } from "@/api/customerAuth.api";
 
 import "@/styles/aiOrder.css";
@@ -94,7 +98,8 @@ export function Header({
     session.tableId || "",
     session.tableNumber || session.tableName || "",
   );
-  const tableLabel = selectedTable?.name || session.tableName || session.tableNumber;
+  const tableLabel =
+    selectedTable?.name || session.tableName || session.tableNumber;
   const tableSelectionId = selectedTable?.id || session.tableId || "";
   const [brandWord, ...brandDescription] = siteName.trim().replace(/^the\s+/i, "").split(/\s+/);
   const logoTitle = brandWord ? `The ${brandWord}` : siteName;
@@ -190,14 +195,20 @@ export function Header({
       if (location.pathname === "/confirm") openLogin(false);
     } catch (error) {
       console.error("Could not complete customer logout", error);
-      showToast(getCustomerAuthErrorMessage(error, "We couldn't log you out. Please try again."));
+      showToast(
+        getCustomerAuthErrorMessage(
+          error,
+          "We couldn't log you out. Please try again.",
+        ),
+      );
     }
   };
 
   useEffect(() => {
     if (!accountMenuOpen) return;
     const closeOnOutsideClick = (event: MouseEvent) => {
-      if (!accountRef.current?.contains(event.target as Node)) setAccountMenuOpen(false);
+      if (!accountRef.current?.contains(event.target as Node))
+        setAccountMenuOpen(false);
     };
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") setAccountMenuOpen(false);
@@ -343,18 +354,31 @@ export function Header({
                 aria-label="Select your table"
                 value={tableSelectionId}
                 disabled={tablesLoading || tables.length === 0}
-                title={tablesLoading ? "Loading restaurant tables" : tables.length === 0 ? "No restaurant tables available" : undefined}
+                title={
+                  tablesLoading
+                    ? "Loading restaurant tables"
+                    : tables.length === 0
+                      ? "No restaurant tables available"
+                      : undefined
+                }
                 onChange={(event) => {
-                  const selected = tables.find((table) => table.id === event.currentTarget.value);
+                  const selected = tables.find(
+                    (table) => table.id === event.currentTarget.value,
+                  );
                   setTableNumber(selected?.name || "", selected?.id || "");
                 }}
               >
-                {tableSelectionId && !tables.some((table) => table.id === tableSelectionId) && (
-                  <option value={tableSelectionId}>{tableLabel}</option>
-                )}
-                <option value="">{tablesLoading ? "Loading tables…" : "Select table"}</option>
+                {tableSelectionId &&
+                  !tables.some((table) => table.id === tableSelectionId) && (
+                    <option value={tableSelectionId}>{tableLabel}</option>
+                  )}
+                <option value="">
+                  {tablesLoading ? "Loading tables…" : "Select table"}
+                </option>
                 {tables.map((table) => (
-                  <option key={table.id} value={table.id}>{table.name}</option>
+                  <option key={table.id} value={table.id}>
+                    {table.name}
+                  </option>
                 ))}
               </select>
             </label>
@@ -369,21 +393,56 @@ export function Header({
                 aria-controls="header-account-menu"
                 onClick={() => setAccountMenuOpen((open) => !open)}
               >
-                <svg className="header__account-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <svg
+                  className="header__account-icon"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
                   <circle cx="12" cy="8" r="3.5" />
                   <path d="M5 20c.8-3.5 3.2-5.3 7-5.3s6.2 1.8 7 5.3" />
                 </svg>
                 <span>{customer.name || customer.mobile}</span>
-                <svg className="header__account-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <svg
+                  className="header__account-chevron"
+                  viewBox="0 0 12 12"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
                   <path d="m3 4.5 3 3 3-3" />
                 </svg>
               </button>
               {accountMenuOpen && (
-                <div className="header__account-menu" id="header-account-menu" aria-label="Account options">
-                  {tableLabel && <span className="header__account-menu-table">Table {tableLabel}</span>}
-                  <Link to="/orders?all=true" onClick={() => setAccountMenuOpen(false)}>Order History</Link>
-                  <Link to="/profile" onClick={() => setAccountMenuOpen(false)}>Addresses</Link>
-                  <button type="button" onClick={handleLogout}>Logout</button>
+                <div
+                  className="header__account-menu"
+                  id="header-account-menu"
+                  aria-label="Account options"
+                >
+                  {tableLabel && (
+                    <span className="header__account-menu-table">
+                      Table {tableLabel}
+                    </span>
+                  )}
+                  <Link
+                    to="/orders?all=true"
+                    onClick={() => setAccountMenuOpen(false)}
+                  >
+                    Order History
+                  </Link>
+                  <Link to="/profile" onClick={() => setAccountMenuOpen(false)}>
+                    Addresses
+                  </Link>
+                  <button type="button" onClick={handleLogout}>
+                    Logout
+                  </button>
                 </div>
               )}
             </div>

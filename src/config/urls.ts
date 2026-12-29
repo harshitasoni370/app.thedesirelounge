@@ -16,11 +16,9 @@ const waiterApiUrl = import.meta.env.DEV
   ? (import.meta.env.VITE_WAITER_API_PROXY_BASE || "/waiter-api").replace(/\/+$/, "")
   : waiterApiBase;
 
-const apiBaseUrl = (
-  import.meta.env.VITE_API_BASE_URL || defaults.apiBaseUrl
-).replace(/\/+$/, "");
-console.log("API Base URL:", apiBaseUrl, "Waiter API URL:", waiterApiUrl, "Environment:", environment);
-console.log("AI URL:", import.meta.env.VITE_AI_URL,import.meta.env.VITE_API_BASE_URL);
+const apiBaseUrl = import.meta.env.DEV
+  ? "/api"
+  : import.meta.env.VITE_API_BASE_URL || defaults.apiBaseUrl;
 
 export const URLS = {
   api: {
@@ -32,6 +30,8 @@ export const URLS = {
     imageBase: import.meta.env.VITE_IMAGE_BASE_URL || defaults.imageBaseUrl,
     orderByText:`${import.meta.env.VITE_AI_URL}/text`,
     orderByVoice:`${import.meta.env.VITE_AI_URL}/voice`,
+    commonDropdown:`/Dropdown/DropDownMaster`,
+    fetchBudget:"/Dropdown/BookingPkgAndBudget"
   },
   assets: {
     logo: `${import.meta.env.VITE_IMAGE_BASE_URL || defaults.imageBaseUrl}/DES/Image/Logo/logo.webp`,

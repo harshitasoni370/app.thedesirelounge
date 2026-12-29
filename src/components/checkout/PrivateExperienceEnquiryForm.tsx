@@ -11,12 +11,18 @@ import {
   notifyWhatsApp,
 } from "@/utils/whatsapp";
 import {
+  BudgetOption,
+  EventTypeOption,
   fetchPrivateExperienceOptions,
   getPrivateExperienceErrorMessage,
   submitPrivateExperienceBooking,
   type PrivateExperienceOption,
   type PrivateExperienceOptions,
 } from "@/api/privateExperience.api";
+import {
+  fetchBudgetDropdown,
+  fetchDropdown,
+} from "@/api/publicMasterLookup.api";
 
 interface Props {
   customer: CustomerProfile | null;
@@ -102,11 +108,14 @@ export function PrivateExperienceEnquiryForm({
   initialBudget = "",
   initialPackageDescription = "",
 }: Props) {
-  const customerName = customer?.name ||
+  const customerName =
+    customer?.name ||
     [customer?.firstName, customer?.lastName].filter(Boolean).join(" ");
   const [name, setName] = useState(customerName);
   const [country, setCountry] = useState<CountryCode>(() =>
-    getCountryForCallingCode(customer?.countryCode || defaultCountryCode || "+971")
+    getCountryForCallingCode(
+      customer?.countryCode || defaultCountryCode || "+971",
+    ),
   );
   const [mobile, setMobile] = useState(customer?.mobile || "");
   const [email, setEmail] = useState(customer?.email || "");
@@ -123,7 +132,7 @@ export function PrivateExperienceEnquiryForm({
   const [guestCount, setGuestCount] = useState("");
   const [services, setServices] = useState<string[]>([]);
   const [budgetId, setBudgetId] = useState("");
-  const [packageName, setPackageName] = useState(initialPackageName);
+  // const [packageName, setPackageName] = useState(initialPackageName);
   const [additionalRequirements, setAdditionalRequirements] = useState("");
   const [contactMethodId, setContactMethodId] = useState("");
   const [termsAccepted, setTermsAccepted] = useState(false);
@@ -138,7 +147,6 @@ export function PrivateExperienceEnquiryForm({
   const selectedBudgetId =
     budgetId ||
     (appliedInitialBudgetRef.current !== initialBudget ? initialBudgetOptionId : "");
-  const countryCode = `+${getCountryCallingCode(country)}`;
   const whatsappCountryCode = companyCountryCode || defaultCountryCode || "+971";
   const fallbackWhatsAppPhone = new URL(URLS.contact.whatsapp).pathname.replace(/\D/g, "");
   const contactPhone = companyPhone || fallbackWhatsAppPhone;
@@ -172,7 +180,10 @@ export function PrivateExperienceEnquiryForm({
         .filter((service): service is string => Boolean(service)),
       budget: options?.budgets.find((option) => option.id === selectedBudgetId)?.name,
       contactMethod: options?.contactMethods.find((option) => option.id === contactMethodId)?.name,
-      additionalRequirements: getAdditionalRequirements() || undefined,
+      additionalRequirements: [
+        packageName.trim() ? `Package: ${packageName.trim()}` : "",
+        additionalRequirements.trim(),
+      ]
     });
 
   useEffect(() => {
@@ -180,11 +191,28 @@ export function PrivateExperienceEnquiryForm({
       successRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }, [submitted]);
+  const [eventTypes, setEventTypes] = useState<EventTypeOption[]>([]);
+  const [selectedEventTypeId, setSelectedEventTypeId] = useState(eventTypeId);
+  const [loadingEventTypes, setLoadingEventTypes] = useState(true);
+  const [eventTypesError, setEventTypesError] = useState("");
+  const [budgets, setBudgets] = useState<BudgetOption[]>([]);
+  const [loadingBudgets, setLoadingBudgets] = useState(false);
+  const [budgetsError, setBudgetsError] = useState("");
+  const countryCode = `+${getCountryCallingCode(country)}`;
+  const selectedLocationType = options?.locationTypes?.find(
+    (item) => item.id === locationTypeId,
+  );
+  const isRestaurantLocation =
+    selectedLocationType?.name.toLowerCase().includes("restaurant") ?? false;
+  const packageName =
+    budgets.find((item) => item.id === budgetId)?.packageName ?? "";
 
   useEffect(() => {
     if (!companyId || !branchId) {
       setOptions(null);
-      setOptionsError("Restaurant details are not available. Please reload and try again.");
+      setOptionsError(
+        "Restaurant details are not available. Please reload and try again.",
+      );
       setLoadingOptions(false);
       return;
     }
@@ -216,9 +244,40 @@ export function PrivateExperienceEnquiryForm({
   }, [branchId, companyId, optionsRetry]);
 
   useEffect(() => {
-    if (initialPackageName) setPackageName(initialPackageName);
-  }, [initialPackageName]);
+    setEventTypes([]);
+    setEventTypesError("");
 
+    if (!branchId) {
+      setLoadingEventTypes(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingEventTypes(true);
+
+    fetchDropdown("BOOKING_EVENT_TYPE", branchId)
+      .then((response: unknown) => {
+        if (cancelled) return;
+        const list = Array.isArray(response)
+          ? response
+          : (response as { data?: unknown } | null)?.data;
+        setEventTypes(Array.isArray(list) ? (list as EventTypeOption[]) : []);
+      })
+      .catch((loadError: unknown) => {
+        if (cancelled) return;
+        console.error("Could not load event types", loadError);
+        setEventTypesError("Could not load event types. Please try again.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingEventTypes(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [branchId, optionsRetry]);
+
+  // Preselect the budget passed in via props once the options have loaded
   useEffect(() => {
     if (!options) {
       appliedInitialBudgetRef.current = "";
@@ -229,28 +288,69 @@ export function PrivateExperienceEnquiryForm({
     if (initialBudgetOptionId) setBudgetId(initialBudgetOptionId);
   }, [initialBudget, initialBudgetOptionId, options]);
 
-  const getAdditionalRequirements = () => {
-    const selectedBudgetName =
-      options?.budgets.find((option) => option.id === selectedBudgetId)?.name ||
-      (!initialBudgetOptionId ? initialBudget.trim() : "");
-    return [
-      packageName.trim() ? `Package: ${packageName.trim()}` : "",
-      selectedBudgetName ? `Estimated budget: ${selectedBudgetName}` : "",
-      initialPackageDescription.trim()
-        ? `Package description: ${initialPackageDescription.trim()}`
-        : "",
-      additionalRequirements.trim(),
-    ]
-      .filter(Boolean)
-      .join("\n");
-  };
+  // Preselect from the props once the list is available
+  useEffect(() => {
+    const wantedName = initialEventType.trim().toLowerCase();
+    const match =
+      eventTypes.find((type) => type.id === eventTypeId) ??
+      eventTypes.find((type) => type.name.toLowerCase() === wantedName);
+    setSelectedEventTypeId(match?.id ?? "");
+  }, [eventTypes, eventTypeId, initialEventType]);
 
+  useEffect(() => {
+    setBudgets([]);
+    setBudgetId("");
+    setBudgetsError("");
+
+    if (!selectedEventTypeId || !branchId) {
+      setLoadingBudgets(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingBudgets(true);
+
+    fetchBudgetDropdown(selectedEventTypeId, branchId)
+      .then((response) => {
+        if (cancelled) return;
+        const list = response as unknown as BudgetOption[];
+        setBudgets(list);
+
+        // Package name autofill
+        const wanted = initialPackageName.trim().toLowerCase();
+        const match = list.find(
+          (item) => item.packageName.trim().toLowerCase() === wanted,
+        );
+        setBudgetId(match?.id ?? "");
+      })
+      .catch((loadError: unknown) => {
+        if (cancelled) return;
+        console.error("Could not load budgets", loadError);
+        setBudgetsError("Could not load budget options. Please try again.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingBudgets(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedEventTypeId, branchId, optionsRetry, initialPackageName]);
+
+  // useEffect(() => {
+  //   if (initialPackageName) setPackageName(initialPackageName);
+  // }, [initialPackageName]);
+
+  console.log(budgets, "eventTypes");
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError("");
     setNotice("");
     if (!options) {
-      setError(optionsError || "Event options are not available. Please try again later.");
+      setError(
+        optionsError ||
+        "Event options are not available. Please try again later.",
+      );
       return;
     }
     if (!isValidPhone(mobile, countryCode, country)) {
@@ -263,7 +363,7 @@ export function PrivateExperienceEnquiryForm({
       const result = await submitPrivateExperienceBooking({
         companyId,
         branchId,
-        eventTypeId,
+        eventTypeId: selectedEventTypeId,
         customerName: name.trim(),
         countryCode,
         mobile: mobile.replace(/\D/g, ""),
@@ -276,8 +376,13 @@ export function PrivateExperienceEnquiryForm({
         endTime: endTime ? `${endTime}:00` : null,
         guestCount: Number(guestCount),
         serviceIds: services,
-        budgetId: selectedBudgetId || null,
-        additionalRequirements: getAdditionalRequirements(),
+        budgetId: budgetId || null,
+        additionalRequirements: [
+          packageName.trim() ? `Package: ${packageName.trim()}` : "",
+          additionalRequirements.trim(),
+        ]
+          .filter(Boolean)
+          .join("\n"),
         contactMethodId,
         termsAccepted: true,
       });
@@ -287,6 +392,7 @@ export function PrivateExperienceEnquiryForm({
         buildEnquiryMessage(result.enquiryNo),
         contactPhone,
         whatsappCountryCode,
+
       );
       setSubmitted(true);
     } catch (submitError: unknown) {
@@ -301,7 +407,7 @@ export function PrivateExperienceEnquiryForm({
     setServices((selected) =>
       selected.includes(serviceId)
         ? selected.filter((item) => item !== serviceId)
-        : [...selected, serviceId]
+        : [...selected, serviceId],
     );
   };
 
@@ -368,22 +474,40 @@ export function PrivateExperienceEnquiryForm({
   }
 
   return (
-    <form className="form-panel private-experience-form" onSubmit={(event) => void handleSubmit(event)}>
+    <form
+      className="form-panel private-experience-form"
+      onSubmit={(event) => void handleSubmit(event)}
+    >
       <p className="checkout__hint private-experience-form__intro">
-        Share your event requirements. This is an enquiry, not a confirmed booking.
+        Share your event requirements. This is an enquiry, not a confirmed
+        booking.
       </p>
 
-      {loadingOptions && <p className="form-help" role="status">Loading event options…</p>}
-      {optionsError && <p className="checkout-inline-error" role="alert">{optionsError}</p>}
+      {loadingOptions && (
+        <p className="form-help" role="status">
+          Loading event options…
+        </p>
+      )}
       {optionsError && (
-        <button type="button" className="btn btn-outline" onClick={() => setOptionsRetry((attempt) => attempt + 1)}>
+        <p className="checkout-inline-error" role="alert">
+          {optionsError}
+        </p>
+      )}
+      {optionsError && (
+        <button
+          type="button"
+          className="btn btn-outline"
+          onClick={() => setOptionsRetry((attempt) => attempt + 1)}
+        >
           Retry loading options
         </button>
       )}
 
       <div className="private-experience-fields">
         <div className="form-group">
-          <label className="form-label" htmlFor="private-customer-name">Customer name *</label>
+          <label className="form-label" htmlFor="private-customer-name">
+            Customer name *
+          </label>
           <input
             id="private-customer-name"
             className="form-input"
@@ -396,7 +520,9 @@ export function PrivateExperienceEnquiryForm({
         </div>
 
         <div className="form-group">
-          <label className="form-label" htmlFor="private-customer-mobile">Mobile number *</label>
+          <label className="form-label" htmlFor="private-customer-mobile">
+            Mobile number *
+          </label>
           <div className="field-input field-input--phone">
             <CountryCodeSelect country={country} onChange={setCountry} />
             <input
@@ -407,7 +533,9 @@ export function PrivateExperienceEnquiryForm({
               autoComplete="tel-national"
               placeholder="Enter your mobile number"
               value={mobile}
-              onChange={(event) => setMobile(event.target.value.replace(/\D/g, ""))}
+              onChange={(event) =>
+                setMobile(event.target.value.replace(/\D/g, ""))
+              }
               maxLength={15}
               required
             />
@@ -415,7 +543,9 @@ export function PrivateExperienceEnquiryForm({
         </div>
 
         <div className="form-group">
-          <label className="form-label" htmlFor="private-customer-email">Email address</label>
+          <label className="form-label" htmlFor="private-customer-email">
+            Email address
+          </label>
           <input
             id="private-customer-email"
             className="form-input"
@@ -427,8 +557,10 @@ export function PrivateExperienceEnquiryForm({
           />
         </div>
 
-        <div className="form-group">
-          <label className="form-label" htmlFor="private-event-type">Event type *</label>
+        {/* <div className="form-group">
+          <label className="form-label" htmlFor="private-event-type">
+            Event type *
+          </label>
           <select
             id="private-event-type"
             className="form-select"
@@ -438,12 +570,44 @@ export function PrivateExperienceEnquiryForm({
             required
           >
             {!eventTypeId && <option value="">Select event type</option>}
-            {eventTypeId && <option value={eventTypeId}>{initialEventType || "Selected event type"}</option>}
+            {eventTypeId && (
+              <option value={eventTypeId}>
+                {initialEventType || "Selected event type"}
+              </option>
+            )}
           </select>
-        </div>
-
+        </div> */}
         <div className="form-group">
-          <label className="form-label" htmlFor="private-location-type">Event location type *</label>
+          <label className="form-label" htmlFor="private-event-type">
+            Event type *
+          </label>
+          <select
+            id="private-event-type"
+            className="form-select"
+            value={selectedEventTypeId}
+            onChange={(event) => setSelectedEventTypeId(event.target.value)}
+            disabled={loadingEventTypes || eventTypes.length === 0}
+            required
+          >
+            <option value="">
+              {loadingEventTypes ? "Loading event types…" : "Select event type"}
+            </option>
+            {eventTypes.map((type) => (
+              <option key={type.id} value={type.id}>
+                {type.name}
+              </option>
+            ))}
+          </select>
+          {eventTypesError && (
+            <p className="checkout-inline-error" role="alert">
+              {eventTypesError}
+            </p>
+          )}
+        </div>
+        <div className="form-group">
+          <label className="form-label" htmlFor="private-location-type">
+            Event location type *
+          </label>
           <select
             id="private-location-type"
             className="form-select"
@@ -453,37 +617,48 @@ export function PrivateExperienceEnquiryForm({
             required
           >
             <option value="">Select location type</option>
-            {(options?.locationTypes || []).map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+            {(options?.locationTypes || []).map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.name}
+              </option>
+            ))}
           </select>
         </div>
-
-        <div className="form-group private-experience-fields__full">
-          <label className="form-label" htmlFor="private-event-address">Event address *</label>
-          <textarea
-            id="private-event-address"
-            className="form-input private-experience-form__textarea"
-            value={eventAddress}
-            placeholder="Enter the address where the event will take place"
-            onChange={(event) => setEventAddress(event.target.value)}
-            required
-          />
-        </div>
-
-        <div className="form-group private-experience-fields__full">
-          <label className="form-label" htmlFor="private-maps-url">Google Maps location</label>
-          <input
-            id="private-maps-url"
-            className="form-input"
-            type="url"
-            inputMode="url"
-            placeholder="https://maps.google.com/..."
-            value={mapsUrl}
-            onChange={(event) => setMapsUrl(event.target.value)}
-          />
-        </div>
+        {!isRestaurantLocation && (
+          <div className="form-group private-experience-fields__full">
+            <label className="form-label" htmlFor="private-event-address">
+              Event address *
+            </label>
+            <textarea
+              id="private-event-address"
+              className="form-input private-experience-form__textarea"
+              value={eventAddress}
+              onChange={(event) => setEventAddress(event.target.value)}
+              required={isRestaurantLocation}
+            />
+          </div>
+        )}
+        {!isRestaurantLocation && (
+          <div className="form-group private-experience-fields__full">
+            <label className="form-label" htmlFor="private-maps-url">
+              Google Maps location
+            </label>
+            <input
+              id="private-maps-url"
+              className="form-input"
+              type="url"
+              inputMode="url"
+              placeholder="https://maps.google.com/..."
+              value={mapsUrl}
+              onChange={(event) => setMapsUrl(event.target.value)}
+            />
+          </div>
+        )}
 
         <div className="form-group">
-          <label className="form-label" htmlFor="private-event-date">Event date *</label>
+          <label className="form-label" htmlFor="private-event-date">
+            Event date *
+          </label>
           <input
             id="private-event-date"
             className="form-input"
@@ -497,7 +672,9 @@ export function PrivateExperienceEnquiryForm({
         </div>
 
         <div className="form-group">
-          <label className="form-label" htmlFor="private-start-time">Event start time *</label>
+          <label className="form-label" htmlFor="private-start-time">
+            Event start time *
+          </label>
           <input
             id="private-start-time"
             className="form-input"
@@ -510,7 +687,9 @@ export function PrivateExperienceEnquiryForm({
         </div>
 
         <div className="form-group">
-          <label className="form-label" htmlFor="private-end-time">Event end time</label>
+          <label className="form-label" htmlFor="private-end-time">
+            Event end time
+          </label>
           <input
             id="private-end-time"
             className="form-input"
@@ -522,7 +701,9 @@ export function PrivateExperienceEnquiryForm({
         </div>
 
         <div className="form-group">
-          <label className="form-label" htmlFor="private-guest-count">Number of guests *</label>
+          <label className="form-label" htmlFor="private-guest-count">
+            Number of guests *
+          </label>
           <input
             id="private-guest-count"
             className="form-input"
@@ -536,8 +717,10 @@ export function PrivateExperienceEnquiryForm({
           />
         </div>
 
-        <div className="form-group">
-          <label className="form-label" htmlFor="private-budget">Estimated budget</label>
+        {/* <div className="form-group">
+          <label className="form-label" htmlFor="private-budget">
+            Estimated budget
+          </label>
           <select
             id="private-budget"
             className="form-select"
@@ -546,12 +729,51 @@ export function PrivateExperienceEnquiryForm({
             disabled={loadingOptions || !options}
           >
             <option value="">Select budget</option>
-            {(options?.budgets || []).map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+            {(options?.budgets || []).map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.name}
+              </option>
+            ))}
           </select>
-        </div>
-
+        </div> */}
         <div className="form-group">
-          <label className="form-label" htmlFor="private-package-name">Package name</label>
+          <label className="form-label" htmlFor="private-budget">
+            Estimated budget
+          </label>
+          <select
+            id="private-budget"
+            className="form-select"
+            value={budgetId}
+            onChange={(event) => setBudgetId(event.target.value)}
+            disabled={
+              !selectedEventTypeId || loadingBudgets || budgets.length === 0
+            }
+          >
+            <option value="">
+              {!selectedEventTypeId
+                ? "Select event type first"
+                : loadingBudgets
+                  ? "Loading budgets…"
+                  : budgets.length === 0
+                    ? "No budgets available"
+                    : "Select budget"}
+            </option>
+            {budgets.map((budget) => (
+              <option key={budget.id} value={budget.id}>
+                {budget.budgetLabel}
+              </option>
+            ))}
+          </select>
+          {budgetsError && (
+            <p className="checkout-inline-error" role="alert">
+              {budgetsError}
+            </p>
+          )}
+        </div>
+        {/* <div className="form-group">
+          <label className="form-label" htmlFor="private-package-name">
+            Package name
+          </label>
           <input
             id="private-package-name"
             className="form-input"
@@ -559,13 +781,45 @@ export function PrivateExperienceEnquiryForm({
             placeholder="Enter the name of the package you are interested in"
             onChange={(event) => setPackageName(event.target.value)}
           />
-          {initialPackageDescription && (
-            <p className="form-help">Package details: {initialPackageDescription}</p>
-          )}
+        </div> */}
+
+        <div className="form-group">
+          <label className="form-label" htmlFor="private-package-name">
+            Package name
+          </label>
+          <select
+            id="private-package-name"
+            className="form-select"
+            value={budgetId}
+            onChange={(event) => setBudgetId(event.target.value)}
+            disabled={
+              !selectedEventTypeId || loadingBudgets || budgets.length === 0
+            }
+          >
+            <option value="">
+              {!selectedEventTypeId
+                ? "Select event type first"
+                : loadingBudgets
+                  ? "Loading packages…"
+                  : budgets.length === 0
+                    ? "No packages available"
+                    : "Select package"}
+            </option>
+            {budgets.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.packageName}
+              </option>
+            ))}
+          </select>
         </div>
 
         <div className="form-group private-experience-fields__full">
-          <label className="form-label" htmlFor="private-additional-requirements">Additional requirements</label>
+          <label
+            className="form-label"
+            htmlFor="private-additional-requirements"
+          >
+            Additional requirements
+          </label>
           <textarea
             id="private-additional-requirements"
             className="form-input private-experience-form__textarea"
@@ -623,15 +877,28 @@ export function PrivateExperienceEnquiryForm({
           placeholder="You must accept the terms and conditions to submit this enquiry"
         />
         <span>
-          I understand that this is an enquiry and not a confirmed booking. All services are subject
-          to availability, applicable laws and management approval.
+          I understand that this is an enquiry and not a confirmed booking. All
+          services are subject to availability, applicable laws and management
+          approval.
         </span>
       </label>
 
-      {error && <p className="checkout-inline-error" role="alert">{error}</p>}
-      {notice && <p className="private-experience-form__notice" role="status">{notice}</p>}
+      {error && (
+        <p className="checkout-inline-error" role="alert">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p className="private-experience-form__notice" role="status">
+          {notice}
+        </p>
+      )}
 
-      <button type="submit" className="btn btn-primary btn-block btn-checkout" disabled={isSubmitting || loadingOptions || !options}>
+      <button
+        type="submit"
+        className="btn btn-primary btn-block btn-checkout"
+        disabled={isSubmitting || loadingOptions || !options}
+      >
         {isSubmitting ? "Submitting…" : "Submit Enquiry"}
       </button>
     </form>

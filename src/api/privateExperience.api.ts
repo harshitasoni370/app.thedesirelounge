@@ -16,6 +16,16 @@ export interface PrivateExperienceOptions {
   contactMethods: PrivateExperienceOption[];
 }
 
+export interface EventTypeOption {
+  id: string;
+  name: string;
+}
+export interface BudgetOption {
+  id: string;
+  packageName: string;
+  budgetLabel: string;
+  budget: number;
+}
 export interface SubmitPrivateExperienceBooking {
   companyId: string;
   branchId: string;
