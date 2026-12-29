@@ -23,6 +23,7 @@ import {
   fetchBudgetDropdown,
   fetchDropdown,
 } from "@/api/publicMasterLookup.api";
+import { STORAGE_KEY } from "@/context/CustomerAuthContext";
 
 interface Props {
   customer: CustomerProfile | null;
@@ -48,19 +49,31 @@ function findBudgetOptionId(
   if (!requested || !options?.length) return "";
 
   const exact = options.find(
-    (option) => option.id === requested || normalizeBudget(option.name) === normalizeBudget(requested),
+    (option) =>
+      option.id === requested ||
+      normalizeBudget(option.name) === normalizeBudget(requested),
   );
   if (exact) return exact.id;
 
-  const requestedAmounts = requested.replace(/,/g, "").match(/\d+(?:\.\d+)?/g)?.map(Number) || [];
+  const requestedAmounts =
+    requested
+      .replace(/,/g, "")
+      .match(/\d+(?:\.\d+)?/g)
+      ?.map(Number) || [];
   if (!requestedAmounts.length) return "";
 
   const matches = options.filter((option) => {
-    const optionAmounts = option.name.replace(/,/g, "").match(/\d+(?:\.\d+)?/g)?.map(Number) || [];
+    const optionAmounts =
+      option.name
+        .replace(/,/g, "")
+        .match(/\d+(?:\.\d+)?/g)
+        ?.map(Number) || [];
     if (requestedAmounts.length === 2) {
-      return optionAmounts.length === 2 &&
+      return (
+        optionAmounts.length === 2 &&
         requestedAmounts[0] === optionAmounts[0] &&
-        requestedAmounts[1] === optionAmounts[1];
+        requestedAmounts[1] === optionAmounts[1]
+      );
     }
 
     const amount = requestedAmounts[0];
@@ -73,7 +86,10 @@ function findBudgetOptionId(
     if (/\b(below|under|up to|less than|maximum|max)\b/.test(label)) {
       return amount <= optionAmounts[0];
     }
-    if (/\b(over|above|more than|minimum|min)\b/.test(label) || label.includes("+")) {
+    if (
+      /\b(over|above|more than|minimum|min)\b/.test(label) ||
+      label.includes("+")
+    ) {
       return amount >= optionAmounts[0];
     }
     return amount === optionAmounts[0];
@@ -93,6 +109,14 @@ function normalizeBudget(value: string): string {
     .trim();
 }
 
+function readStoredProfile(key: string): CustomerProfile | null {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw)?.profile ?? null) : null;
+  } catch {
+    return null;
+  }
+}
 export function PrivateExperienceEnquiryForm({
   customer,
   companyId,
@@ -111,6 +135,7 @@ export function PrivateExperienceEnquiryForm({
   const customerName =
     customer?.name ||
     [customer?.firstName, customer?.lastName].filter(Boolean).join(" ");
+
   const [name, setName] = useState(customerName);
   const [country, setCountry] = useState<CountryCode>(() =>
     getCountryForCallingCode(
@@ -141,22 +166,51 @@ export function PrivateExperienceEnquiryForm({
   const [enquiryNo, setEnquiryNo] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [eventTypes, setEventTypes] = useState<EventTypeOption[]>([]);
+  const [selectedEventTypeId, setSelectedEventTypeId] = useState(eventTypeId);
+  const [loadingEventTypes, setLoadingEventTypes] = useState(true);
+  const [eventTypesError, setEventTypesError] = useState("");
+  const [budgets, setBudgets] = useState<BudgetOption[]>([]);
+  const [loadingBudgets, setLoadingBudgets] = useState(false);
+  const [budgetsError, setBudgetsError] = useState("");
+  const countryCode = `+${getCountryCallingCode(country)}`;
+
   const successRef = useRef<HTMLElement>(null);
   const appliedInitialBudgetRef = useRef("");
-  const initialBudgetOptionId = findBudgetOptionId(options?.budgets, initialBudget);
+  const phoneEditedRef = useRef(false);
+
+  const initialBudgetOptionId = findBudgetOptionId(
+    options?.budgets,
+    initialBudget,
+  );
   const selectedBudgetId =
     budgetId ||
-    (appliedInitialBudgetRef.current !== initialBudget ? initialBudgetOptionId : "");
-  const whatsappCountryCode = companyCountryCode || defaultCountryCode || "+971";
-  const fallbackWhatsAppPhone = new URL(URLS.contact.whatsapp).pathname.replace(/\D/g, "");
+    (appliedInitialBudgetRef.current !== initialBudget
+      ? initialBudgetOptionId
+      : "");
+  const whatsappCountryCode =
+    companyCountryCode || defaultCountryCode || "+971";
+  const fallbackWhatsAppPhone = new URL(URLS.contact.whatsapp).pathname.replace(
+    /\D/g,
+    "",
+  );
   const contactPhone = companyPhone || fallbackWhatsAppPhone;
   const contactPhoneDigits = contactPhone.replace(/\D/g, "");
   const contactCountryDigits = whatsappCountryCode.replace(/\D/g, "");
   const internationalContactPhone = contactPhone.trim().startsWith("+")
     ? `+${contactPhoneDigits}`
-    : contactCountryDigits && contactPhoneDigits.startsWith(contactCountryDigits)
+    : contactCountryDigits &&
+        contactPhoneDigits.startsWith(contactCountryDigits)
       ? `+${contactPhoneDigits}`
       : `+${contactCountryDigits}${contactPhoneDigits.replace(/^0/, "")}`;
+
+  const selectedLocationType = options?.locationTypes?.find(
+    (item) => item.id === locationTypeId,
+  );
+  const isRestaurantLocation =
+    selectedLocationType?.name.toLowerCase().includes("restaurant") ?? false;
+  const packageName =
+    budgets.find((item) => item.id === budgetId)?.packageName ?? "";
 
   const buildEnquiryMessage = (referenceNo?: string | null) =>
     buildPrivateExperienceWhatsAppMessage({
@@ -172,40 +226,57 @@ export function PrivateExperienceEnquiryForm({
       startTime,
       endTime: endTime || undefined,
       guestCount,
-      locationType: options?.locationTypes.find((option) => option.id === locationTypeId)?.name,
+      locationType: options?.locationTypes.find(
+        (option) => option.id === locationTypeId,
+      )?.name,
       eventAddress: eventAddress.trim(),
       mapsUrl: mapsUrl.trim() || undefined,
       services: services
-        .map((serviceId) => options?.services.find((option) => option.id === serviceId)?.name)
+        .map(
+          (serviceId) =>
+            options?.services.find((option) => option.id === serviceId)?.name,
+        )
         .filter((service): service is string => Boolean(service)),
-      budget: options?.budgets.find((option) => option.id === selectedBudgetId)?.name,
-      contactMethod: options?.contactMethods.find((option) => option.id === contactMethodId)?.name,
+      budget: options?.budgets.find((option) => option.id === selectedBudgetId)
+        ?.name,
+      contactMethod: options?.contactMethods.find(
+        (option) => option.id === contactMethodId,
+      )?.name,
       additionalRequirements: [
         packageName.trim() ? `Package: ${packageName.trim()}` : "",
         additionalRequirements.trim(),
-      ]
+      ],
     });
 
   useEffect(() => {
     if (submitted) {
-      successRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      successRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
     }
   }, [submitted]);
-  const [eventTypes, setEventTypes] = useState<EventTypeOption[]>([]);
-  const [selectedEventTypeId, setSelectedEventTypeId] = useState(eventTypeId);
-  const [loadingEventTypes, setLoadingEventTypes] = useState(true);
-  const [eventTypesError, setEventTypesError] = useState("");
-  const [budgets, setBudgets] = useState<BudgetOption[]>([]);
-  const [loadingBudgets, setLoadingBudgets] = useState(false);
-  const [budgetsError, setBudgetsError] = useState("");
-  const countryCode = `+${getCountryCallingCode(country)}`;
-  const selectedLocationType = options?.locationTypes?.find(
-    (item) => item.id === locationTypeId,
-  );
-  const isRestaurantLocation =
-    selectedLocationType?.name.toLowerCase().includes("restaurant") ?? false;
-  const packageName =
-    budgets.find((item) => item.id === budgetId)?.packageName ?? "";
+
+
+  useEffect(() => {
+    const profile =
+      customer ?? readStoredProfile(`${STORAGE_KEY}:${companyId || "pending"}`);
+    if (!profile) return;
+
+    const fullName =
+      profile.name ||
+      [profile.firstName, profile.lastName].filter(Boolean).join(" ");
+
+    if (fullName) setName((current) => current || fullName);
+    if (profile.email) setEmail((current) => current || profile.email || "");
+
+    if (profile.mobile && !phoneEditedRef.current) {
+      setMobile(profile.mobile);
+      if (profile.countryCode) {
+        setCountry(getCountryForCallingCode(profile.countryCode));
+      }
+    }
+  }, [customer, companyId]);
 
   useEffect(() => {
     if (!companyId || !branchId) {
@@ -283,7 +354,8 @@ export function PrivateExperienceEnquiryForm({
       appliedInitialBudgetRef.current = "";
       return;
     }
-    if (!initialBudget || appliedInitialBudgetRef.current === initialBudget) return;
+    if (!initialBudget || appliedInitialBudgetRef.current === initialBudget)
+      return;
     appliedInitialBudgetRef.current = initialBudget;
     if (initialBudgetOptionId) setBudgetId(initialBudgetOptionId);
   }, [initialBudget, initialBudgetOptionId, options]);
@@ -341,7 +413,6 @@ export function PrivateExperienceEnquiryForm({
   //   if (initialPackageName) setPackageName(initialPackageName);
   // }, [initialPackageName]);
 
-  console.log(budgets, "eventTypes");
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError("");
@@ -349,7 +420,7 @@ export function PrivateExperienceEnquiryForm({
     if (!options) {
       setError(
         optionsError ||
-        "Event options are not available. Please try again later.",
+          "Event options are not available. Please try again later.",
       );
       return;
     }
@@ -387,12 +458,13 @@ export function PrivateExperienceEnquiryForm({
         termsAccepted: true,
       });
       setEnquiryNo(result.enquiryNo || "");
-      setNotice("We have received your private experience request. Our team will review it and contact you shortly.");
+      setNotice(
+        "We have received your private experience request. Our team will review it and contact you shortly.",
+      );
       notifyWhatsApp(
         buildEnquiryMessage(result.enquiryNo),
         contactPhone,
         whatsappCountryCode,
-
       );
       setSubmitted(true);
     } catch (submitError: unknown) {
@@ -429,13 +501,17 @@ export function PrivateExperienceEnquiryForm({
           Thank you{name.trim() ? `, ${name.trim().split(/\s+/)[0]}` : ""}!
         </h2>
         <p className="private-experience-success__lead">
-          {notice || "Our events team has received your private experience request."}
+          {notice ||
+            "Our events team has received your private experience request."}
         </p>
 
         <div className="private-experience-success__details">
           <div>
             <span>Request status</span>
-            <strong><i aria-hidden="true" />Submitted</strong>
+            <strong>
+              <i aria-hidden="true" />
+              Submitted
+            </strong>
           </div>
           <div>
             <span>Enquiry No.</span>
@@ -448,12 +524,20 @@ export function PrivateExperienceEnquiryForm({
         <div className="private-experience-success__contact">
           <div className="private-experience-success__contact-copy">
             <span>Contact the restaurant</span>
-            <a href={`tel:${internationalContactPhone}`}>{internationalContactPhone}</a>
+            <a href={`tel:${internationalContactPhone}`}>
+              {internationalContactPhone}
+            </a>
           </div>
           <button
             type="button"
             className="btn btn-outline private-experience-success__whatsapp"
-            onClick={() => notifyWhatsApp(buildEnquiryMessage(enquiryNo), contactPhone, whatsappCountryCode)}
+            onClick={() =>
+              notifyWhatsApp(
+                buildEnquiryMessage(enquiryNo),
+                contactPhone,
+                whatsappCountryCode,
+              )
+            }
           >
             View enquiry on WhatsApp
           </button>
@@ -461,12 +545,19 @@ export function PrivateExperienceEnquiryForm({
 
         <div className="private-experience-success__next">
           <span>What happens next</span>
-          <p>Our team will review your requirements and contact you to discuss availability and details.</p>
+          <p>
+            Our team will review your requirements and contact you to discuss
+            availability and details.
+          </p>
         </div>
         <p className="private-experience-success__note">
-          This enquiry is not a confirmed booking. Your event is subject to availability and management approval.
+          This enquiry is not a confirmed booking. Your event is subject to
+          availability and management approval.
         </p>
-        <Link to="/categories" className="btn btn-primary private-experience-success__link">
+        <Link
+          to="/categories"
+          className="btn btn-primary private-experience-success__link"
+        >
           Explore the menu
         </Link>
       </section>
@@ -524,7 +615,13 @@ export function PrivateExperienceEnquiryForm({
             Mobile number *
           </label>
           <div className="field-input field-input--phone">
-            <CountryCodeSelect country={country} onChange={setCountry} />
+            <CountryCodeSelect
+              country={country}
+              onChange={(value) => {
+                phoneEditedRef.current = true;
+                setCountry(value);
+              }}
+            />{" "}
             <input
               id="private-customer-mobile"
               className="form-input"
@@ -533,9 +630,10 @@ export function PrivateExperienceEnquiryForm({
               autoComplete="tel-national"
               placeholder="Enter your mobile number"
               value={mobile}
-              onChange={(event) =>
-                setMobile(event.target.value.replace(/\D/g, ""))
-              }
+              onChange={(event) => {
+                phoneEditedRef.current = true;
+                setMobile(event.target.value.replace(/\D/g, ""));
+              }}
               maxLength={15}
               required
             />

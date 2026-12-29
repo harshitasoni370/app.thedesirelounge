@@ -54,7 +54,7 @@ export interface CustomerOtpInput extends CustomerProfileFallback {
 }
 
 const CustomerAuthContext = createContext<CustomerAuthContextValue | undefined>(undefined);
-const STORAGE_KEY = "ff_customer_auth_v1";
+export const STORAGE_KEY = "ff_customer_auth_v1";
 const LAST_ORDER_STORAGE_KEY = "ff_last_order_v1";
 
 function isStoredSession(value: unknown): value is StoredCustomerSession {

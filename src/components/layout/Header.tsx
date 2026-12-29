@@ -32,8 +32,12 @@ export function DigitalLoungeHomeLink() {
     const url = new URL(websiteConfig.digitalLoungeUrl, window.location.origin);
     const sourceParams = new URLSearchParams();
     if (session.source === "qr") {
-      Object.entries(qrContext.params).forEach(([key, value]) => sourceParams.set(key, value));
-      new URLSearchParams(location.search).forEach((value, key) => sourceParams.set(key, value));
+      Object.entries(qrContext.params).forEach(([key, value]) =>
+        sourceParams.set(key, value),
+      );
+      new URLSearchParams(location.search).forEach((value, key) =>
+        sourceParams.set(key, value),
+      );
     }
 
     const companyId = session.companyId || websiteConfig.companyId;
@@ -79,7 +83,13 @@ export function Header({
   showCategorySelect?: boolean;
 } = {}) {
   const { count } = useCart();
-  const { session, websiteConfig, deviceId, setTableNumber, diningSessionEnded } = useSession();
+  const {
+    session,
+    websiteConfig,
+    deviceId,
+    setTableNumber,
+    diningSessionEnded,
+  } = useSession();
   const qrContext = useAppSelector(selectQrContext);
   const { customer, isLoading: isCustomerLoading, logout } = useCustomerAuth();
   const { showToast } = useToast();
@@ -87,7 +97,10 @@ export function Header({
   const location = useLocation();
   const navigate = useNavigate();
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  const siteName = websiteConfig?.siteName || websiteConfig?.companyName || "The Desire Sheesha Lounge";
+  const siteName =
+    websiteConfig?.siteName ||
+    websiteConfig?.companyName ||
+    "The Desire Sheesha Lounge";
   const companyId = session.companyId || websiteConfig?.companyId;
   const branchId = session.branchId || websiteConfig?.branchId;
   const [tables, setTables] = useState<TableOption[]>([]);
@@ -101,7 +114,10 @@ export function Header({
   const tableLabel =
     selectedTable?.name || session.tableName || session.tableNumber;
   const tableSelectionId = selectedTable?.id || session.tableId || "";
-  const [brandWord, ...brandDescription] = siteName.trim().replace(/^the\s+/i, "").split(/\s+/);
+  const [brandWord, ...brandDescription] = siteName
+    .trim()
+    .replace(/^the\s+/i, "")
+    .split(/\s+/);
   const logoTitle = brandWord ? `The ${brandWord}` : siteName;
   const logoTag =
     brandDescription.join(" ") || websiteConfig?.branchName || "Sheesha Lounge";
@@ -114,7 +130,8 @@ export function Header({
     if (session.companyId) qrHomeParams.set("companyId", session.companyId);
     if (session.branchId) qrHomeParams.set("branchId", session.branchId);
     if (session.tableId) qrHomeParams.set("tableId", session.tableId);
-    if (session.tableNumber) qrHomeParams.set("tableNumber", session.tableNumber);
+    if (session.tableNumber)
+      qrHomeParams.set("tableNumber", session.tableNumber);
     if (session.sessionId) qrHomeParams.set("sessionId", session.sessionId);
   }
   const qrHomeSearch = qrHomeParams.size ? `?${qrHomeParams.toString()}` : "";
@@ -152,20 +169,48 @@ export function Header({
     if (session.branchId) loginParams.set("branchId", session.branchId);
     if (session.source === "qr") {
       if (session.tableId) loginParams.set("tableId", session.tableId);
-      if (session.tableNumber) loginParams.set("tableNumber", session.tableNumber);
+      if (session.tableNumber)
+        loginParams.set("tableNumber", session.tableNumber);
       if (session.sessionId) loginParams.set("sessionId", session.sessionId);
     }
     if (deviceId) loginParams.set("deviceId", deviceId);
     loginParams.set("auth", "login");
-    const returnTo = location.pathname === "/confirm"
-      ? `/categories${returnToCurrentPage ? location.search : ""}`
-      : location.pathname !== "/checkout" && returnToCurrentPage
-        ? `${location.pathname}${location.search}`
-        : null;
-    if (returnTo) {
-      loginParams.set("returnTo", returnTo);
-    } else {
-      loginParams.delete("returnTo");
+    // const returnTo = location.pathname === "/confirm"
+    //   ? `/categories${returnToCurrentPage ? location.search : ""}`
+    //   : location.pathname !== "/checkout" && returnToCurrentPage
+    //     ? `${location.pathname}${location.search}`
+    //     : null;
+    // if (returnTo) {
+    //   loginParams.set("returnTo", returnTo);
+    // } else {
+    //   loginParams.delete("returnTo");
+    // }
+
+    let returnTo: string | null = null;
+
+    if (returnToCurrentPage) {
+      if (location.pathname === "/confirm") {
+        returnTo = `/categories${location.search}`;
+      } else {
+        const backParams = new URLSearchParams(location.search);
+        backParams.delete("auth");
+        backParams.delete("returnTo");
+        backParams.delete("guest");
+        const query = backParams.toString();
+        returnTo = `${location.pathname}${query ? `?${query}` : ""}`;
+      }
+    } else if (location.pathname === "/confirm") {
+      returnTo = "/categories";
+    }
+
+    loginParams.delete("guest");
+
+    const alreadyOnLogin =
+      new URLSearchParams(location.search).get("auth") === "login";
+
+    if (!alreadyOnLogin) {
+      if (returnTo) loginParams.set("returnTo", returnTo);
+      else loginParams.delete("returnTo");
     }
     if (!returnToCurrentPage) {
       [
@@ -238,10 +283,10 @@ export function Header({
 
   const { categories } = useCategories(
     menuView !== undefined && showCategorySelect ? branchId || null : null,
-    companyId || null
+    companyId || null,
   );
   const categoriesWithSubcategories = categories.filter(
-    (category) => category.subCategories.length > 0
+    (category) => category.subCategories.length > 0,
   );
   const currentSubcategoryId =
     (location.state as { subcategoryId?: string } | null)?.subcategoryId || "";
@@ -270,9 +315,14 @@ export function Header({
 
   return (
     <>
-      <header className={`hero__top${scrolled ? " is-scrolled" : ""}${isToolbar ? " hero__top--menu" : ""}`}>
+      <header
+        className={`hero__top${scrolled ? " is-scrolled" : ""}${isToolbar ? " hero__top--menu" : ""}`}
+      >
         <Link
-          to={{ pathname: "/", search: session.source === "qr" ? qrHomeSearch : "" }}
+          to={{
+            pathname: "/",
+            search: session.source === "qr" ? qrHomeSearch : "",
+          }}
           className="logo"
         >
           <img
@@ -294,7 +344,9 @@ export function Header({
           </span>
         </Link>
 
-        <div className={`header__actions${isToolbar ? " header__actions--menu-view" : ""}`}>
+        <div
+          className={`header__actions${isToolbar ? " header__actions--menu-view" : ""}`}
+        >
           {showSearch && (
             <input
               type="search"
@@ -302,7 +354,9 @@ export function Header({
               aria-label="Search"
               placeholder="Search"
               value={searchQuery}
-              onChange={(event) => onSearchQueryChange?.(event.currentTarget.value)}
+              onChange={(event) =>
+                onSearchQueryChange?.(event.currentTarget.value)
+              }
             />
           )}
           {menuView !== undefined && onMenuViewChange && showCategorySelect && (
