@@ -49,7 +49,7 @@ export interface SubmitPrivateExperienceBooking {
 }
 
 export interface SubmitPrivateExperienceResult {
-  reference: string | null;
+  enquiryNo: string | null;
   message: string | null;
 }
 
@@ -134,17 +134,20 @@ export async function fetchPrivateExperienceOptions(
   return { locationTypes, services, budgets, contactMethods };
 }
 
-function findEnquiryReference(payload: unknown, depth = 0): string | null {
+function findEnquiryNo(payload: unknown, depth = 0): string | null {
   if (depth > 5) return null;
   if (Array.isArray(payload)) {
     for (const item of payload) {
-      const reference = findEnquiryReference(item, depth + 1);
-      if (reference) return reference;
+      const enquiryNo = findEnquiryNo(item, depth + 1);
+      if (enquiryNo) return enquiryNo;
     }
     return null;
   }
   const record = asRecord(payload);
   if (!record) return null;
+  const enquiryNo = getString(record, "enquiryNo");
+  if (enquiryNo) return enquiryNo;
+
   const reference = getString(
     record,
     "bookingReference",
@@ -153,18 +156,21 @@ function findEnquiryReference(payload: unknown, depth = 0): string | null {
     "bookingNumber",
     "enquiryReference",
     "enquiryCode",
-    "enquiryNo",
     "enquiryNumber",
     "referenceNo",
     "referenceNumber",
-    "referenceId",
-    "enquiryId",
-    "bookingId",
   );
   if (reference) return reference;
-  for (const key of ["data", "result", "enquiry", "booking"]) {
+  for (const key of [
+    "data",
+    "result",
+    "enquiry",
+    "booking",
+    "privateExperienceEnquiry",
+    "privateExperienceBooking",
+  ]) {
     const nested = getValue(record, key);
-    const nestedReference = findEnquiryReference(nested, depth + 1);
+    const nestedReference = findEnquiryNo(nested, depth + 1);
     if (nestedReference) return nestedReference;
   }
   return null;
@@ -176,7 +182,7 @@ export async function submitPrivateExperienceBooking(
   const response = await apiClient.post("/Booking/Submit", payload);
   assertApiSuccess(response.data);
   return {
-    reference: findEnquiryReference(response.data),
+    enquiryNo: findEnquiryNo(response.data),
     message: getApiMessage(response.data),
   };
 }

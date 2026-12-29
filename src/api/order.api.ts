@@ -1,6 +1,7 @@
 import { api } from "./axiosClient";
 import { assertApiSuccess, extractOrderId } from "./normalize";
 import type { OrderConfirmation, PlaceOrderRequest } from "@/types/api.types";
+import { readItemStatus, type ItemStatus } from "@/utils/orderStatus";
 
 export interface PlaceOrderResult {
   orderId: string | null;
@@ -13,6 +14,8 @@ export interface CustomerOrderItem {
   quantity: number;
   unitPrice: number | null;
   totalPrice: number | null;
+  status?: ItemStatus | null;
+  reason?: string | null;
 }
 
 export interface CustomerOrder {
@@ -24,6 +27,9 @@ export interface CustomerOrder {
   countryCode: string | null;
   mobile: string | null;
   subTotal: number | null;
+  discount: number | null;
+  tax: number | null;
+  serviceCharge: number | null;
   orderStatus: string | null;
   acceptedDateTime: string | null;
   estimatedMinutes: number | null;
@@ -33,6 +39,8 @@ export interface CustomerOrder {
   paymentStatus?: string | null;
   paymentReference?: string | null;
   items: CustomerOrderItem[];
+  /** Backend-generated invoice path (e.g. "/Assets/DownlodeInvoice/INV-....pdf"), null until settled. */
+  invoicePath?: string | null;
   isLocalOrder?: boolean;
 }
 
@@ -201,6 +209,8 @@ function normalizeCustomerOrder(record: Record<string, unknown>): CustomerOrder 
           quantity: getNumber(item, "quantity", "qty") ?? 1,
           unitPrice: getNumber(item, "unitPrice", "price"),
           totalPrice: getNumber(item, "totalPrice", "lineTotal", "total"),
+          status: readItemStatus(item),
+          reason: getString(item, "reason"),
         }];
       })
     : [];
@@ -218,6 +228,9 @@ function normalizeCustomerOrder(record: Record<string, unknown>): CustomerOrder 
     mobile: getString(order, "mobile", "phone") ??
       (nestedCustomer ? getString(nestedCustomer, "mobile", "phone") : null),
     subTotal: getNumber(order, "subTotal", "orderTotal", "totalAmount", "amount"),
+    discount: getNumber(order, "discount", "discountAmount"),
+    tax: getNumber(order, "tax", "taxAmount", "vat"),
+    serviceCharge: getNumber(order, "serviceCharge", "serviceCharges", "servicecharge", "service"),
     orderStatus: getString(order, "orderStatus", "status"),
     acceptedDateTime: getString(order, "acceptedDateTime", "acceptedTime", "acceptedAt"),
     estimatedMinutes: getNumber(order, "estimatedMinutes", "prepMinutes", "preparationMinutes"),
@@ -227,6 +240,7 @@ function normalizeCustomerOrder(record: Record<string, unknown>): CustomerOrder 
     paymentStatus: getString(order, "paymentStatus", "transactionStatus", "paymentState"),
     paymentReference: getString(order, "paymentReference", "transactionId", "paymentId", "merchantTransactionId"),
     items,
+    invoicePath: getString(order, "invoicePath", "invoiceFile", "invoiceUrl"),
   };
 }
 

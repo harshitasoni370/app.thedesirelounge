@@ -367,6 +367,7 @@ const SmartOrder = () => {
                 {error}
               </p>
             )}
+            
           </div>
           <div
             ref={previewRef}

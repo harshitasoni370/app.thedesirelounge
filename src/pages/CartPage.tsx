@@ -26,9 +26,11 @@ export function CartPage() {
     const params = new URLSearchParams(location.search);
     if (session.companyId) params.set("companyId", session.companyId);
     if (session.branchId) params.set("branchId", session.branchId);
-    if (session.tableId) params.set("tableId", session.tableId);
-    if (session.tableNumber) params.set("tableNumber", session.tableNumber);
-    if (session.sessionId) params.set("sessionId", session.sessionId);
+    if (session.source === "qr") {
+      if (session.tableId) params.set("tableId", session.tableId);
+      if (session.tableNumber) params.set("tableNumber", session.tableNumber);
+      if (session.sessionId) params.set("sessionId", session.sessionId);
+    }
     if (deviceId) params.set("deviceId", deviceId);
     params.delete("guest");
     if (customer) params.delete("auth");

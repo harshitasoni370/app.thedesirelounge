@@ -1,16 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import { getCustomerByMobile } from "@/api/customer.api";
 import { getCustomerOrders, type CustomerOrder } from "@/api/order.api";
 import { Header } from "@/components/layout/Header";
 import { MenuBack } from "@/components/layout/MenuBack";
+import { NavIcon } from "@/components/ui/Icon";
 import { Loader } from "@/components/ui/StatusStates";
 import { useCustomerAuth } from "@/context/CustomerAuthContext";
 import { useSession } from "@/context/SessionContext";
 import { useAppSelector } from "@/store/hooks";
 import { selectCheckDeviceStatus, selectReturningCustomer } from "@/store/slices/qrContextSlice";
 import type { PlacedOrder } from "@/types/cart.types";
-import { formatAED, formatOrderTime, formatTable } from "@/utils/format";
+import { formatAED, formatTable, formatTimeInZone, parseApiDate } from "@/utils/format";
+import { URLS } from "@/config/urls";
+import { isBillSettled, isExcludedItem, ITEM_STATUS_LABELS } from "@/utils/orderStatus";
 import {
   isAcceptedOrderStatus,
   isDeliveredOrderStatus,
@@ -108,7 +111,7 @@ export function OrdersPage() {
               ? "We could not verify your customer profile. Please sign in again."
               : mobile
               ? "We could not find your customer profile. Please try again shortly."
-              : "Place an order or scan your table QR to view your orders."
+              : "Place an order or sign in to view your orders."
           );
           setOrders([]);
           return;
@@ -234,7 +237,12 @@ export function OrdersPage() {
             )}
             <div className="customer-orders">
               {displayedOrders.map((order, index) => (
-                <CustomerOrderCard key={`${order.orderId}-${index}`} order={order} now={now} />
+                <CustomerOrderCard
+                  key={`${order.orderId}-${index}`}
+                  order={order}
+                  now={now}
+                  timeZone={websiteConfig?.timezone}
+                />
               ))}
             </div>
           </>
@@ -252,10 +260,26 @@ export function OrdersPage() {
   );
 }
 
-function CustomerOrderCard({ order, now }: { order: CustomerOrder; now: number }) {
-  const acceptedAt = parseOrderDate(order.acceptedDateTime);
+function CustomerOrderCard({
+  order,
+  now,
+  timeZone,
+}: {
+  order: CustomerOrder;
+  now: number;
+  timeZone?: string | null;
+}) {
+  const formatDateTime = (value: string | null) => formatTimeInZone(value, timeZone);
+  const isSettled = isBillSettled(order.orderStatus);
+  const billedItems = order.items.filter((item) => !isExcludedItem(item.status));
+  const hasExcludedItems = billedItems.length < order.items.length;
+  const displayItems = isSettled ? billedItems : order.items;
+  const total = order.grandTotal ?? order.subTotal;
+  // Backend already generates the settled bill — we only link to it.
+  const invoiceUrl = getInvoiceUrl(order.invoicePath);
+  const acceptedAt = parseApiDate(order.acceptedDateTime);
   const estimatedReadyAt =
-    parseOrderDate(order.estimatedReadyDateTime) ??
+    parseApiDate(order.estimatedReadyDateTime) ??
     (acceptedAt != null && order.estimatedMinutes != null
       ? acceptedAt + order.estimatedMinutes * 60_000
       : null);
@@ -265,10 +289,12 @@ function CustomerOrderCard({ order, now }: { order: CustomerOrder; now: number }
   const isReady = ["READY", "COMPLETED", "DELIVERED", "SERVED"].some((value) => normalizedStatus.includes(value));
   const isAccepted =
     !isCancelled &&
-    (Boolean(order.acceptedDateTime) ||
+    (isSettled ||
+      Boolean(order.acceptedDateTime) ||
       ["ACCEPT", "PREPAR", "READY", "COMPLETED", "DELIVERED", "SERVED"].some((value) =>
         normalizedStatus.includes(value)
       ));
+  const showStatusColumn = isAccepted && !isSettled;
   const remainingMs = estimatedReadyAt == null ? null : Math.max(0, estimatedReadyAt - now);
   const totalPreparationMs =
     order.estimatedMinutes != null
@@ -283,22 +309,47 @@ function CustomerOrderCard({ order, now }: { order: CustomerOrder; now: number }
     : 0;
 
   return (
-    <article className="customer-order">
+    <>
+      <article className="customer-order">
       <header className="customer-order__header">
         <div>
           <p className="customer-order__label">Order number</p>
           <h2>{order.orderNo || order.orderId}</h2>
         </div>
-        <span className={`customer-order__status${isAccepted ? " is-accepted" : ""}${isCancelled ? " is-cancelled" : ""}`}>
-          {status}
-        </span>
+        <div className="customer-order__header-actions">
+          <span
+            className={`customer-order__status${isSettled ? " is-complete" : ""}${!isSettled && isAccepted ? " is-accepted" : ""}${isCancelled ? " is-cancelled" : ""}`}
+          >
+            {isSettled ? "Order Complete" : status}
+          </span>
+          {isSettled && invoiceUrl && (
+            <button
+              type="button"
+              className="customer-order__invoice-btn"
+              onClick={() => window.open(invoiceUrl, "_blank", "noopener,noreferrer")}
+            >
+              <NavIcon name="bill" />
+              Invoice
+            </button>
+          )}
+        </div>
       </header>
 
       <section
         className={`customer-order__tracking${isAccepted ? " is-accepted" : ""}${isCancelled ? " is-cancelled" : ""}`}
         aria-live="polite"
       >
-        {isCancelled ? (
+        {isSettled ? (
+          <div className="customer-order__complete">
+            <span className="customer-order__complete-check" aria-hidden="true">
+              <NavIcon name="check" />
+            </span>
+            <div className="customer-order__complete-text">
+              <strong>Thank you for dining with us!</strong>
+              <span>Your order is complete and the bill has been settled. We hope to see you again soon.</span>
+            </div>
+          </div>
+        ) : isCancelled ? (
           <>
             <strong>Order cancelled</strong>
             <span>This order will not be prepared.</span>
@@ -310,22 +361,26 @@ function CustomerOrderCard({ order, now }: { order: CustomerOrder; now: number }
           </>
         ) : isAccepted ? (
           <>
-            <div className="customer-order__tracking-copy">
-              <span className="customer-order__tracking-label">
-                {remainingMs == null ? "Order accepted" : "Estimated time remaining"}
+            <div className="order-timer">
+              <span className="order-timer__label">
+                {remainingMs != null ? "Estimated time remaining" : "Preparing your order"}
               </span>
-              <strong className="customer-order__countdown">
-                {remainingMs == null
-                  ? "Being prepared"
-                  : remainingMs === 0
+              <strong className="order-timer__clock" role="timer" aria-live="off">
+                {remainingMs != null
+                  ? remainingMs === 0
                     ? "Ready soon"
-                    : formatCountdown(remainingMs)}
+                    : formatClock(remainingMs)
+                  : acceptedAt != null
+                    ? formatClock(now - acceptedAt)
+                    : "Being prepared"}
               </strong>
-              {estimatedReadyAt != null && (
-                <span className="customer-order__ready-at">
-                  Estimated ready at {formatDateTime(new Date(estimatedReadyAt).toISOString())}
-                </span>
-              )}
+              <span className="order-timer__note">
+                {estimatedReadyAt != null
+                  ? `Estimated ready at ${formatDateTime(new Date(estimatedReadyAt).toISOString())}`
+                  : acceptedAt != null
+                    ? "Time since your order was accepted"
+                    : "We’re checking for updates."}
+              </span>
             </div>
             {remainingMs != null && (
               <div
@@ -359,7 +414,7 @@ function CustomerOrderCard({ order, now }: { order: CustomerOrder; now: number }
             <dd>{formatDateTime(order.acceptedDateTime)}</dd>
           </div>
         )}
-        {estimatedReadyAt != null && (
+        {!isSettled && estimatedReadyAt != null && (
           <div>
             <dt>Estimated ready</dt>
             <dd>{formatDateTime(new Date(estimatedReadyAt).toISOString())}</dd>
@@ -373,29 +428,68 @@ function CustomerOrderCard({ order, now }: { order: CustomerOrder; now: number }
         )}
       </dl>
 
-      {order.items.length > 0 && (
-        <ul className="customer-order__items">
-          {order.items.map((item, index) => {
-            const lineTotal = item.totalPrice ?? (
-              item.unitPrice == null ? null : item.unitPrice * item.quantity
-            );
-            return (
-              <li key={`${item.itemName}-${index}`}>
-                <span><strong>{item.quantity}×</strong> {item.itemName}</span>
-                <span>{lineTotal == null ? "—" : formatAED(lineTotal)}</span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-
-      {(order.grandTotal ?? order.subTotal) != null && (
-        <div className="customer-order__total">
-          <span>Total</span>
-          <strong>{formatAED(order.grandTotal ?? order.subTotal ?? 0)}</strong>
+      {displayItems.length > 0 && (
+        <div className="customer-order__items-wrap">
+          <table className="customer-order__items-table" aria-label="Order items">
+            <thead>
+              <tr>
+                <th scope="col">Item</th>
+                <th scope="col">Qty</th>
+                {showStatusColumn && <th scope="col">Status</th>}
+                <th scope="col" className="is-numeric">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {displayItems.map((item, index) => {
+                const excluded = isExcludedItem(item.status);
+                const reason = excluded ? item.reason : null;
+                const rowClass =
+                  [excluded ? "is-rejected" : null, reason ? "has-reason" : null]
+                    .filter(Boolean)
+                    .join(" ") || undefined;
+                return (
+                  <Fragment key={`${item.itemName}-${index}`}>
+                    <tr className={rowClass}>
+                      <td className="customer-order__item-name" data-label="Item">{item.itemName}</td>
+                      <td data-label="Qty">{item.quantity}</td>
+                      {showStatusColumn && (
+                        <td data-label="Status">
+                          {item.status && item.status !== "pending" ? (
+                            <span className={`item-status item-status--${item.status}`}>
+                              {ITEM_STATUS_LABELS[item.status]}
+                            </span>
+                          ) : (
+                            <span className="customer-order__item-nostatus">—</span>
+                          )}
+                        </td>
+                      )}
+                      <td className="customer-order__item-price is-numeric" data-label="Amount">
+                        {formatLineTotal(item)}
+                      </td>
+                    </tr>
+                    {reason ? (
+                      <tr className="customer-order__item-reason-row">
+                        <td colSpan={showStatusColumn ? 4 : 3}>
+                          <small className="item-reason">{reason}</small>
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
-    </article>
+
+      {total != null && (
+        <div className="customer-order__total">
+          <span>{isSettled ? "Total paid" : hasExcludedItems ? "Total (rejected items not charged)" : "Total"}</span>
+          <strong>{formatAED(total)}</strong>
+        </div>
+      )}
+      </article>
+    </>
   );
 }
 
@@ -409,6 +503,9 @@ function toCustomerOrder(order: PlacedOrder): CustomerOrder {
     countryCode: order.customer.countryCode,
     mobile: order.customer.phone,
     subTotal: order.total,
+    discount: null,
+    tax: null,
+    serviceCharge: null,
     orderStatus: "Placed",
     acceptedDateTime: null,
     estimatedMinutes: null,
@@ -423,6 +520,7 @@ function toCustomerOrder(order: PlacedOrder): CustomerOrder {
       unitPrice: item.price,
       totalPrice: item.price * item.qty,
     })),
+    invoicePath: null,
     isLocalOrder: true,
   };
 }
@@ -452,23 +550,27 @@ function matchesReturningCustomer(
   );
 }
 
-function parseOrderDate(value: string | null): number | null {
-  if (!value) return null;
-  const normalized = value.includes(" ") ? value.replace(" ", "T") : value;
-  const hasTimezone = /(?:z|[+-]\d{2}:?\d{2})$/i.test(normalized);
-  const timestamp = new Date(hasTimezone ? normalized : `${normalized}Z`).getTime();
-  return Number.isNaN(timestamp) ? null : timestamp;
+function formatLineTotal(item: CustomerOrder["items"][number]): string {
+  const lineTotal = item.totalPrice ?? (item.unitPrice == null ? null : item.unitPrice * item.quantity);
+  return lineTotal == null ? "—" : formatAED(lineTotal);
 }
 
-function formatDateTime(value: string | null): string {
-  const timestamp = parseOrderDate(value);
-  return timestamp == null ? "—" : formatOrderTime(new Date(timestamp).toISOString());
+/**
+ * Invoice PDFs live on the API host (e.g. "https://host/Assets/DownlodeInvoice/x.pdf"),
+ * not on the image CDN — so rebuild the URL from the configured API base.
+ */
+function getInvoiceUrl(path?: string | null): string | null {
+  if (!path) return null;
+  const pathOnly = path.replace(/^https?:\/\/[^/]+/i, "");
+  const base = URLS.api.base.replace(/\/api\/?$/i, "");
+  return `${base}${pathOnly.startsWith("/") ? "" : "/"}${pathOnly}`;
 }
 
-function formatCountdown(milliseconds: number): string {
-  const totalSeconds = Math.ceil(milliseconds / 1_000);
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  if (minutes === 0) return `${seconds}s`;
-  return seconds === 0 ? `${minutes}m` : `${minutes}m ${seconds}s`;
+/** 05:09, or 1:05:09 after an hour. */
+function formatClock(milliseconds: number): string {
+  const totalSeconds = Math.max(0, Math.floor(milliseconds / 1_000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = String(Math.floor((totalSeconds % 3600) / 60)).padStart(2, "0");
+  const seconds = String(totalSeconds % 60).padStart(2, "0");
+  return hours > 0 ? `${hours}:${minutes}:${seconds}` : `${minutes}:${seconds}`;
 }

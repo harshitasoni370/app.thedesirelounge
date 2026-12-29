@@ -20,6 +20,7 @@ function CategoryLandingContent({ categoryId }: { categoryId: string }) {
   if (isLoading) return <Loader label="Loading…" />;
   if (error) return <ErrorState message={error} />;
   if (!category) return <ErrorState message="Category not found." />;
+  if (category.subCategories.length === 0) return <Navigate to="/categories" replace />;
 
   return (
     <div className="section">

@@ -23,15 +23,9 @@ const apiBaseUrl = import.meta.env.DEV
 export const URLS = {
   api: {
     base: apiBaseUrl,
-    websiteByDomain: import.meta.env.DEV
-      ? "/api/WebsiteUrl/by-domain"
-      : `${defaults.apiBaseUrl}/WebsiteUrl/by-domain`,
-    qrContext: import.meta.env.DEV
-      ? "/api/QR/qrcontext"
-      : import.meta.env.VITE_QR_CONTEXT_API_URL || `${apiBaseUrl}/QR/qrcontext`,
-    checkDevice: import.meta.env.DEV
-      ? "/api/QR/checkDevice"
-      : import.meta.env.VITE_CHECK_DEVICE_API_URL || `${apiBaseUrl}/QR/checkDevice`,
+    websiteByDomain: `${apiBaseUrl}/WebsiteUrl/by-domain`,
+    qrContext: import.meta.env.VITE_QR_CONTEXT_API_URL || `${apiBaseUrl}/QR/qrcontext`,
+    checkDevice: import.meta.env.VITE_CHECK_DEVICE_API_URL || `${apiBaseUrl}/QR/checkDevice`,
     waiterBase: waiterApiUrl,
     imageBase: import.meta.env.VITE_IMAGE_BASE_URL || defaults.imageBaseUrl,
     orderByText:`${import.meta.env.VITE_AI_URL}/text`,

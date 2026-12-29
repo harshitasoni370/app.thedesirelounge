@@ -2,32 +2,25 @@ export function formatAED(amount: number): string {
   return `AED ${Number(amount).toLocaleString("en-AE", { maximumFractionDigits: 0 })}`;
 }
 
-export function formatOrderTime(iso?: string): string {
-  const date = iso ? new Date(iso) : new Date();
-  if (Number.isNaN(date.getTime())) return "—";
-
-  const day = date.getDate();
-  const month = date.toLocaleString("en-GB", { month: "long" });
-  const year = date.getFullYear();
-  const time = date.toLocaleString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  });
-
-  return `${day} ${month} ${year}, ${time}`;
+/** API date-times without an offset are UTC. */
+export function parseApiDate(value?: string | null): number | null {
+  if (!value) return null;
+  const normalized = value.trim().replace(" ", "T");
+  const hasZone = /(?:z|[+-]\d{2}:?\d{2})$/i.test(normalized);
+  const timestamp = new Date(hasZone ? normalized : `${normalized}Z`).getTime();
+  return Number.isNaN(timestamp) ? null : timestamp;
 }
 
 export function formatTimeInZone(iso?: string | null, timeZone?: string | null): string {
-  if (!iso) return "—";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "—";
+  const timestamp = parseApiDate(iso);
+  if (timestamp == null) return "—";
+  const date = new Date(timestamp);
   const resolvedTimeZone = timeZone?.trim() || Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   const datePart = new Intl.DateTimeFormat("en-GB", {
     timeZone: resolvedTimeZone,
     day: "numeric",
-    month: "long",
+    month: "short",
     year: "numeric",
   }).format(date);
   const timePart = new Intl.DateTimeFormat("en-US", {

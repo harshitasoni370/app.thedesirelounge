@@ -16,6 +16,8 @@ export interface DiningSession {
   /** Human-readable table label shown in the UI (e.g. "1", "12A"). */
   tableNumber: string | null;
   tableName: string | null;
+  /** True only when the table itself came from the scanned QR context. */
+  tableSelectedByQr?: boolean;
   sessionId: string | null;
   /**
    * "qr"     -> guest ne QR scan kiya, table session id valid hai (header me jayegi).
@@ -37,6 +39,7 @@ export const EMPTY_SESSION: DiningSession = {
   tableId: null,
   tableNumber: null,
   tableName: null,
+  tableSelectedByQr: false,
   sessionId: null,
   updatedAt: new Date(0).toISOString(),
 };

@@ -5,7 +5,11 @@ import { MenuBack } from "@/components/layout/MenuBack";
 import { useSession } from "@/context/SessionContext";
 import { NavIcon } from "@/components/ui/Icon";
 import { readLocal } from "@/utils/storage";
-import { formatAED, formatOrderTime, formatPhone, formatTable, formatTimeInZone } from "@/utils/format";
+import { formatAED, formatDateTimeInZone, formatPhone, formatTable, formatTimeInZone, parseApiDate } from "@/utils/format";
+import { isBillSettled, isExcludedItem, ITEM_STATUS_LABELS, readItemStatus, type ItemStatus } from "@/utils/orderStatus";
+import { InvoiceView } from "@/components/invoice/InvoiceView";
+import type { InvoicePdfData } from "@/utils/invoicePdf";
+import { getImageUrl } from "@/utils/imageUrl";
 import { normalizeCustomerName } from "@/utils/customerName";
 import {
   isAcceptedOrderStatus,
@@ -38,6 +42,15 @@ interface StoredReservation {
   returnTo?: string;
 }
 
+interface SummaryItem {
+  key: string;
+  name: string;
+  qty: number;
+  lineTotal: number;
+  status: ItemStatus | null;
+  reason?: string | null;
+}
+
 export function ConfirmPage() {
   const navigate = useNavigate();
   const { websiteConfig } = useSession();
@@ -46,6 +59,7 @@ export function ConfirmPage() {
   const [reservation, setReservation] = useState<StoredReservation | null>(null);
   const [refreshError, setRefreshError] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [invoiceData, setInvoiceData] = useState<InvoicePdfData | null>(null);
   const previousOrderStatus = useRef<{ status: string; accepted: boolean } | null>(null);
 
   useEffect(() => {
@@ -213,27 +227,98 @@ export function ConfirmPage() {
   const customer = order.customer;
   const orderDetails = confirmation?.order;
   const orderStatus = orderDetails?.orderStatus?.toUpperCase() || "PLACED";
-  const accepted = orderStatus === "ACCEPTED" || Boolean(orderDetails?.acceptedDateTime);
-  const acceptedAt = parseOrderDate(orderDetails?.acceptedDateTime);
-  const estimatedReadyAt = parseOrderDate(orderDetails?.estimatedReadyDateTime) ??
+  const isSettled = isBillSettled(orderStatus);
+  const accepted = isSettled || orderStatus === "ACCEPTED" || Boolean(orderDetails?.acceptedDateTime);
+  // getOrderConfirmationID sends restaurant-local times without an offset.
+  const toInstant = (value?: string | null) => {
+    if (!value) return null;
+    const local = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?$/.exec(value);
+    return local ? formatDateTimeInZone(local[1], local[2], websiteConfig?.timezone) : value;
+  };
+  const formatOrderDisplayTime = (value?: string | null) =>
+    formatTimeInZone(toInstant(value), websiteConfig?.timezone);
+  // Server items carry the admin's accept/reject decision; fall back to the local cart.
+  const serverItems: SummaryItem[] = (confirmation?.items ?? []).map((item) => ({
+    key: item.itemName,
+    name: item.itemName,
+    qty: item.quantity,
+    lineTotal: item.totalPrice,
+    status: readItemStatus(item),
+    reason: item.reason,
+  }));
+  // Use server items only when the response lists the whole order.
+  const summaryItems: SummaryItem[] = serverItems.length >= order.items.length && serverItems.some((item) => item.status)
+    ? serverItems
+    : order.items.map((item) => ({
+        key: item.id,
+        name: item.variant ? `${item.name} (${item.variant})` : item.name,
+        qty: item.qty,
+        lineTotal: item.price * item.qty,
+        status: null,
+        reason: null,
+      }));
+  const summaryTotal = summaryItems.some((item) => isExcludedItem(item.status))
+    ? orderDetails?.subTotal ??
+      summaryItems.reduce((sum, item) => sum + (isExcludedItem(item.status) ? 0 : item.lineTotal), 0)
+    : order.total;
+  const acceptedAt = parseApiDate(toInstant(orderDetails?.acceptedDateTime));
+  const estimatedReadyAt = parseApiDate(toInstant(orderDetails?.estimatedReadyDateTime)) ??
     (acceptedAt != null && orderDetails?.estimatedMinutes != null
       ? acceptedAt + orderDetails.estimatedMinutes * 60_000
       : null);
   const remainingMs = estimatedReadyAt == null ? null : Math.max(0, estimatedReadyAt - now);
+  const summaryRows = isSettled ? summaryItems.filter((item) => !isExcludedItem(item.status)) : summaryItems;
+  const orderDisplayNo =
+    orderDetails?.orderNo || order.orderNo || orderDetails?.orderId || order.orderId || order.id || "—";
+  const handleOpenInvoice = () => {
+    setInvoiceData({
+      restaurantName: websiteConfig?.siteName || websiteConfig?.companyName || "The Desire Sheesha Lounge",
+      branchName: websiteConfig?.branchName,
+      address: websiteConfig?.address,
+      phone: websiteConfig?.phone,
+      logoUrl: getImageUrl(websiteConfig?.logoUrl) ?? null,
+      orderNo: orderDisplayNo,
+      dateTime: formatOrderDisplayTime(orderDetails?.orderDateTime || order.createdAt),
+      tableNo: orderDetails?.tableNo || customer.table,
+      items: summaryRows.map((item) => ({
+        name: item.name,
+        quantity: item.qty,
+        unitPrice: item.qty ? item.lineTotal / item.qty : null,
+        amount: item.lineTotal,
+      })),
+      subTotal: orderDetails?.subTotal ?? null,
+      total: summaryTotal,
+    });
+  };
 
   return (
+    <>
     <main className="page">
       <Header />
       <MenuBack to="/categories" label="Back to Menu" />
 
       <div className="confirm confirm--bg">
         <section className="confirm__panel" aria-labelledby="confirm-title">
-          <h1 id="confirm-title" className="confirm__title">
-            {orderStatus === "ACCEPTED" ? "Order Accepted" : "Order Received"}
-          </h1>
+          <div className={`confirm__headline${isSettled ? " is-settled" : ""}`}>
+            <h1 id="confirm-title" className="confirm__title">
+              {isSettled ? "Order Complete" : orderStatus === "ACCEPTED" ? "Order Accepted" : "Order Received"}
+            </h1>
+            {isSettled && (
+              <button
+                type="button"
+                className="btn btn-outline confirm__invoice-btn"
+                onClick={handleOpenInvoice}
+              >
+                <NavIcon name="bill" />
+                Invoice
+              </button>
+            )}
+          </div>
           <p className="confirm__thanks">Thank you for dining with us.</p>
           <p className="confirm__lead">
-            {accepted
+            {isSettled
+              ? "Your order is complete and the bill has been settled. We hope to see you again soon."
+              : accepted
               ? "The restaurant has accepted your order and is preparing it."
               : "Your order is placed. Please wait while the restaurant accepts it."}
           </p>
@@ -241,14 +326,14 @@ export function ConfirmPage() {
           <section className={`order-tracking${accepted ? " is-accepted" : ""}`} aria-live="polite">
             <span className="order-tracking__status">
               <span className="order-tracking__dot" aria-hidden="true" />
-              {orderDetails ? orderStatus : "CHECKING STATUS"}
+              {orderDetails ? (isSettled ? "ORDER COMPLETE" : orderStatus) : "CHECKING STATUS"}
             </span>
             {!accepted && (
               <p className="order-tracking__message">
                 Your order has not been accepted by the restaurant yet. Please wait; we are checking for updates every minute.
               </p>
             )}
-            {accepted && orderDetails?.estimatedMinutes != null && (
+            {!isSettled && accepted && orderDetails?.estimatedMinutes != null && (
               <div className="order-tracking__eta">
                 <span>{remainingMs == null ? "Estimated preparation time" : "Estimated time remaining"}</span>
                 <strong>
@@ -260,7 +345,7 @@ export function ConfirmPage() {
                 </strong>
               </div>
             )}
-            {accepted && orderDetails?.estimatedMinutes == null && (
+            {!isSettled && accepted && orderDetails?.estimatedMinutes == null && (
               <p className="order-tracking__message">Your order is being prepared. The restaurant will update the estimated time shortly.</p>
             )}
             {refreshError && (
@@ -371,7 +456,7 @@ export function ConfirmPage() {
                 <dd>{formatOrderDisplayTime(orderDetails.acceptedDateTime)}</dd>
               </div>
             )}
-            {orderDetails?.estimatedReadyDateTime && (
+            {!isSettled && orderDetails?.estimatedReadyDateTime && (
               <div className="confirm__row">
                 <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="clock" /></span><span>Estimated Ready</span></dt>
                 <dd>{formatOrderDisplayTime(orderDetails.estimatedReadyDateTime)}</dd>
@@ -379,7 +464,7 @@ export function ConfirmPage() {
             )}
             <div className="confirm__row">
               <dt><span className="confirm__row-icon" aria-hidden="true"><NavIcon name="clipboard" /></span><span>Subtotal</span></dt>
-              <dd>{formatAED(order.total)}</dd>
+              <dd>{formatAED(summaryTotal)}</dd>
             </div>
           </dl>
 
@@ -393,36 +478,42 @@ export function ConfirmPage() {
             </span>
           </p>
 
-          <div className="confirm__summary" id="order-summary">
-            <h2 className="confirm__summary-title">Order Summary</h2>
-            <ul className="confirm__summary-list">
-              {order.items.map((item, index) => (
-                <li key={`${item.id}-${index}`}>
-                  <span><span className="qty">{item.qty}×</span>{item.name}{item.variant ? ` (${item.variant})` : ""}</span>
-                  <span>{formatAED(item.price * item.qty)}</span>
-                </li>
-              ))}
-            </ul>
-            <div className="confirm__summary-total">
-              <span>Total</span>
-              <strong>{formatAED(order.total)}</strong>
+          {!isSettled && (
+            <div className="confirm__summary" id="order-summary">
+              <div className="confirm__summary-head">
+                <h2 className="confirm__summary-title">Order Summary</h2>
+              </div>
+              <ul className="confirm__summary-list">
+                {summaryRows.map((item, index) => (
+                  <li key={`${item.key}-${index}`} className={isExcludedItem(item.status) ? "is-rejected" : undefined}>
+                    <span>
+                      <span className="qty">{item.qty}</span>
+                      <span className="customer-order__item-name">{item.name}</span>
+                      {!isSettled && accepted && item.status && item.status !== "pending" && (
+                        <em className={`item-status item-status--${item.status}`}>
+                          {ITEM_STATUS_LABELS[item.status]}
+                        </em>
+                      )}
+                      {isExcludedItem(item.status) && item.reason && (
+                        <small className="item-reason">{item.reason}</small>
+                      )}
+                    </span>
+                    <span className="customer-order__item-price">{formatAED(item.lineTotal)}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className="confirm__summary-total">
+                <span>Total</span>
+                <strong>{formatAED(summaryTotal)}</strong>
+              </div>
             </div>
-          </div>
+          )}
         </section>
       </div>
     </main>
+    {invoiceData && <InvoiceView data={invoiceData} onClose={() => setInvoiceData(null)} />}
+    </>
   );
-}
-
-function parseOrderDate(value?: string | null): number | null {
-  if (!value) return null;
-  const timestamp = new Date(value.includes(" ") ? value.replace(" ", "T") : value).getTime();
-  return Number.isNaN(timestamp) ? null : timestamp;
-}
-
-function formatOrderDisplayTime(value?: string | null): string {
-  const timestamp = parseOrderDate(value);
-  return timestamp == null ? "—" : formatOrderTime(new Date(timestamp).toISOString());
 }
 
 function formatRemainingTime(milliseconds: number): string {

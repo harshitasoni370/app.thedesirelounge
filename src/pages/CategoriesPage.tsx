@@ -50,39 +50,8 @@ function CategoriesContent({ searchQuery, menuView }: { searchQuery: string; men
   };
 
   regularCategories.forEach((cat) => {
-    // Each category only shows its own subcategories. A panel is decided
-    // by the full (unfiltered) data so that a search only hides tiles, it
-    // never changes how a category is laid out.
-    const isPanel = cat.subCategories.length > 0;
     const visibleSubs = cat.subCategories.filter((sub) => matches(sub.name));
-
-    if (!isPanel) {
-      if (!matches(cat.name)) return;
-      sections.push(
-        <div id="category-grid" key={cat.id} className="category-grid" role="list">
-          <CategoryTile
-            key={cat.id}
-            id={cat.id}
-            name={cat.name}
-            icon={cat.icon}
-            image={getImageUrl(cat.image)}
-            href="/category"
-            state={{ categoryId: cat.id, categoryName: cat.name }}
-          />
-        </div>
-      );
-      addRow({
-        id: cat.id,
-        name: cat.name,
-        parentName: "—",
-        image: cat.image,
-        href: "/category",
-        state: { categoryId: cat.id, categoryName: cat.name },
-      });
-      return;
-    }
-
-    if (visibleSubs.length === 0) return;
+    if (cat.subCategories.length === 0 || visibleSubs.length === 0) return;
 
     sections.push(
       <section

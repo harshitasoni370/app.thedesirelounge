@@ -4,9 +4,10 @@ import { TABLE_SESSION_STORAGE_KEY, URLS } from "@/config/urls";
 // Must match SESSION_KEY in SessionContext.tsx
 const SESSION_STORAGE_KEY = "ff_session_v1";
 const ZERO_SESSION_ID = "00000000-0000-0000-0000-000000000000";
+let activeQrFlow = false;
 
 const SESSION_REQUIRED_PATHS = [
-  /\/Cart\/addcart/i,
+  /\/Cart\/addcart(?:bulk)?/i,
   /\/Cart\/getcartitems\//i,
   /\/Cart\/updatequantity/i,
   /\/Cart\/removeitem/i,
@@ -33,12 +34,8 @@ if (!import.meta.env.VITE_API_BASE_URL && !import.meta.env.DEV) {
 }
 
 /**
- * QR flow detect karne ka order:
- *  1. URL me QR params hain (type=... ya company+branch+table/session)  => QR
- *  2. URL me sirf company+branch hai (website se direct entry)          => DIRECT
- *  3. URL me kuch nahi (e.g. /cart, /checkout, refresh) => saved session
- *     ka `source` dekho. QR scan ke baad internal navigation me URL params
- *     hat jaate hain, isliye sirf URL pe depend karne se header chhoot raha tha.
+ * A QR URL starts the flow. Keep it active in memory across in-app navigation,
+ * but never infer a new QR flow from an old persisted session.
  */
 function readSavedSession(): { source?: string; sessionId?: string | null; companyId?: string | null; branchId?: string | null } | null {
   try {
@@ -59,31 +56,44 @@ export function hasQrFlowContext(): boolean {
       }
       return "";
     };
-    const hasQrMarker = Boolean(getParam("type", "tableCode", "location", "name", "resturant", "restaurant"));
+    const hasQrMarker = Boolean(
+      getParam(
+        "type",
+        "tableCode",
+        "tableNumber",
+        "tableNo",
+        "tableName",
+        "location",
+        "name",
+        "resturant",
+        "restaurant"
+      )
+    );
     const companyId = getParam("companyId", "companyID", "uidCompanyId", "cid");
     const branchId = getParam("branchId", "branchID", "uidBranchId", "bid");
     const hasTableOrSession = Boolean(
-      getParam("tableId", "tableID", "uidTableId", "tid", "sessionId", "tableSessionId", "Table-Session-Id", "sid")
+      getParam(
+        "tableId",
+        "tableID",
+        "uidTableId",
+        "tid",
+        "sessionId",
+        "tableSessionId",
+        "Table-Session-Id",
+        "sid"
+      )
     );
 
     if (hasQrMarker || (companyId && branchId && hasTableOrSession)) return true;
-    if (companyId && branchId) {
-      const saved = readSavedSession();
-      return Boolean(
-        saved?.source === "qr" &&
-        saved.companyId?.toLowerCase() === companyId.toLowerCase() &&
-        saved.branchId?.toLowerCase() === branchId.toLowerCase()
-      );
-    }
   } catch {
     return false;
   }
 
-  const saved = readSavedSession();
-  if (saved?.source === "qr") return true;
-  // Older saved QR sessions predate the source field.
-  if (!saved?.source && saved?.sessionId) return true;
-  return false;
+  return activeQrFlow;
+}
+
+export function setQrFlowActive(active: boolean): void {
+  activeQrFlow = active;
 }
 
 function isUsableTableSessionId(value: unknown): value is string {
@@ -145,10 +155,9 @@ export function api<T = unknown>(config: AxiosRequestConfig) {
     return Promise.reject(new Error("Please scan the QR again"));
   }
 
-  const isOrderRequest = /\/Order\/order/i.test(url);
   const mergedHeaders = {
     ...rawHeaders,
-    ...(!isOrderRequest && qrFlow && tableSessionId ? { "Table-Session-Id": tableSessionId } : {}),
+    ...(qrFlow && tableSessionId ? { "Table-Session-Id": tableSessionId } : {}),
   };
 
   return apiClient.request<T>({ ...config, headers: mergedHeaders });

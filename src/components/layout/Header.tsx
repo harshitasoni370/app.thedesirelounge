@@ -9,7 +9,6 @@ import { useCategories } from "@/hooks/useCategories";
 import { getImageUrl } from "@/utils/imageUrl";
 import { useAppSelector } from "@/store/hooks";
 import { selectQrContext } from "@/store/slices/qrContextSlice";
-import "@/styles/aiOrder.css";
 import { useCustomerAuth } from "@/context/CustomerAuthContext";
 import { useToast } from "@/context/ToastContext";
 import {
@@ -19,10 +18,8 @@ import {
 } from "@/api/table.api";
 import { getCustomerAuthErrorMessage } from "@/api/customerAuth.api";
 
-export type MenuView = "grid" | "table";
-
+import "@/styles/aiOrder.css";
 export function DigitalLoungeHomeLink() {
-  const { session, websiteConfig } = useSession();
   const qrContext = useAppSelector(selectQrContext);
   const location = useLocation();
 
@@ -32,22 +29,20 @@ export function DigitalLoungeHomeLink() {
     const url = new URL(websiteConfig.digitalLoungeUrl, window.location.origin);
     const sourceParams = new URLSearchParams();
     if (session.source === "qr") {
-      Object.entries(qrContext.params).forEach(([key, value]) =>
-        sourceParams.set(key, value),
-      );
-      new URLSearchParams(location.search).forEach((value, key) =>
-        sourceParams.set(key, value),
-      );
+      Object.entries(qrContext.params).forEach(([key, value]) => sourceParams.set(key, value));
+      new URLSearchParams(location.search).forEach((value, key) => sourceParams.set(key, value));
     }
 
     const companyId = session.companyId || websiteConfig.companyId;
     const branchId = session.branchId || websiteConfig.branchId;
-    const tableNumber = session.tableNumber || session.tableName;
     if (companyId) sourceParams.set("companyId", companyId);
     if (branchId) sourceParams.set("branchId", branchId);
-    if (session.tableId) sourceParams.set("tableId", session.tableId);
-    if (tableNumber) sourceParams.set("tableNumber", tableNumber);
-    if (session.sessionId) sourceParams.set("sessionId", session.sessionId);
+    if (session.source === "qr") {
+      const tableNumber = session.tableNumber || session.tableName;
+      if (session.tableId) sourceParams.set("tableId", session.tableId);
+      if (tableNumber) sourceParams.set("tableNumber", tableNumber);
+      if (session.sessionId) sourceParams.set("sessionId", session.sessionId);
+    }
     sourceParams.forEach((value, key) => url.searchParams.set(key, value));
 
     return url.toString();
@@ -81,23 +76,15 @@ export function Header({
   showCategorySelect?: boolean;
 } = {}) {
   const { count } = useCart();
-  const {
-    session,
-    websiteConfig,
-    deviceId,
-    setTableNumber,
-    diningSessionEnded,
-  } = useSession();
+  const { session, websiteConfig, deviceId, setTableNumber, diningSessionEnded } = useSession();
+  const qrContext = useAppSelector(selectQrContext);
   const { customer, isLoading: isCustomerLoading, logout } = useCustomerAuth();
   const { showToast } = useToast();
   const scrolled = useHeaderScrolled();
   const location = useLocation();
   const navigate = useNavigate();
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  const siteName =
-    websiteConfig?.siteName ||
-    websiteConfig?.companyName ||
-    "The Desire Sheesha Lounge";
+  const siteName = websiteConfig?.siteName || websiteConfig?.companyName || "The Desire Sheesha Lounge";
   const companyId = session.companyId || websiteConfig?.companyId;
   const branchId = session.branchId || websiteConfig?.branchId;
   const [tables, setTables] = useState<TableOption[]>([]);
@@ -111,16 +98,23 @@ export function Header({
   const tableLabel =
     selectedTable?.name || session.tableName || session.tableNumber;
   const tableSelectionId = selectedTable?.id || session.tableId || "";
-  const [brandWord, ...brandDescription] = siteName
-    .trim()
-    .replace(/^the\s+/i, "")
-    .split(/\s+/);
+  const [brandWord, ...brandDescription] = siteName.trim().replace(/^the\s+/i, "").split(/\s+/);
   const logoTitle = brandWord ? `The ${brandWord}` : siteName;
   const logoTag =
     brandDescription.join(" ") || websiteConfig?.branchName || "Sheesha Lounge";
   const logoUrl = getImageUrl(websiteConfig?.logoUrl) || URLS.assets.logo;
   const params = new URLSearchParams(location.search);
   const reservationCategory = params.get("reservationCategory");
+  const qrHomeParams = new URLSearchParams(qrContext.params);
+  params.forEach((value, key) => qrHomeParams.set(key, value));
+  if (session.source === "qr") {
+    if (session.companyId) qrHomeParams.set("companyId", session.companyId);
+    if (session.branchId) qrHomeParams.set("branchId", session.branchId);
+    if (session.tableId) qrHomeParams.set("tableId", session.tableId);
+    if (session.tableNumber) qrHomeParams.set("tableNumber", session.tableNumber);
+    if (session.sessionId) qrHomeParams.set("sessionId", session.sessionId);
+  }
+  const qrHomeSearch = qrHomeParams.size ? `?${qrHomeParams.toString()}` : "";
 
   const isCheckout = location.pathname === "/checkout";
 
@@ -153,14 +147,20 @@ export function Header({
     const loginParams = new URLSearchParams(location.search);
     if (session.companyId) loginParams.set("companyId", session.companyId);
     if (session.branchId) loginParams.set("branchId", session.branchId);
-    if (session.tableId) loginParams.set("tableId", session.tableId);
-    if (session.tableNumber)
-      loginParams.set("tableNumber", session.tableNumber);
-    if (session.sessionId) loginParams.set("sessionId", session.sessionId);
+    if (session.source === "qr") {
+      if (session.tableId) loginParams.set("tableId", session.tableId);
+      if (session.tableNumber) loginParams.set("tableNumber", session.tableNumber);
+      if (session.sessionId) loginParams.set("sessionId", session.sessionId);
+    }
     if (deviceId) loginParams.set("deviceId", deviceId);
     loginParams.set("auth", "login");
-    if (location.pathname !== "/checkout" && returnToCurrentPage) {
-      loginParams.set("returnTo", `${location.pathname}${location.search}`);
+    const returnTo = location.pathname === "/confirm"
+      ? `/categories${returnToCurrentPage ? location.search : ""}`
+      : location.pathname !== "/checkout" && returnToCurrentPage
+        ? `${location.pathname}${location.search}`
+        : null;
+    if (returnTo) {
+      loginParams.set("returnTo", returnTo);
     } else {
       loginParams.delete("returnTo");
     }
@@ -235,7 +235,10 @@ export function Header({
 
   const { categories } = useCategories(
     menuView !== undefined && showCategorySelect ? branchId || null : null,
-    companyId || null,
+    companyId || null
+  );
+  const categoriesWithSubcategories = categories.filter(
+    (category) => category.subCategories.length > 0
   );
   const currentSubcategoryId =
     (location.state as { subcategoryId?: string } | null)?.subcategoryId || "";
@@ -257,22 +260,6 @@ export function Header({
     );
   };
 
-  const callWaiterParams = new URLSearchParams(location.search);
-  if (companyId) callWaiterParams.set("companyId", companyId);
-  if (branchId) callWaiterParams.set("branchId", branchId);
-  if (session.tableId) callWaiterParams.set("tableId", session.tableId);
-  if (session.tableNumber)
-    callWaiterParams.set("tableNumber", session.tableNumber);
-  if (session.sessionId) callWaiterParams.set("sessionId", session.sessionId);
-  if (deviceId) callWaiterParams.set("deviceId", deviceId);
-  const callWaiterSearch = callWaiterParams.toString();
-  const showCallWaiter =
-    session.source === "qr" &&
-    !diningSessionEnded &&
-    Boolean(companyId && branchId) &&
-    Boolean(session.tableId || session.tableNumber || session.tableName) &&
-    location.pathname !== "/call-waiter";
-
   // The toolbar layout (wrap actions onto their own row on small screens)
   // kicks in whenever the header carries menu controls or a search box.
   const showSearch = searchQuery !== undefined && Boolean(onSearchQueryChange);
@@ -280,10 +267,11 @@ export function Header({
 
   return (
     <>
-      <header
-        className={`hero__top${scrolled ? " is-scrolled" : ""}${isToolbar ? " hero__top--menu" : ""}`}
-      >
-        <Link to="/" className="logo">
+      <header className={`hero__top${scrolled ? " is-scrolled" : ""}${isToolbar ? " hero__top--menu" : ""}`}>
+        <Link
+          to={{ pathname: "/", search: session.source === "qr" ? qrHomeSearch : "" }}
+          className="logo"
+        >
           <img
             src={logoUrl}
             alt={`${siteName} logo`}
@@ -303,9 +291,7 @@ export function Header({
           </span>
         </Link>
 
-        <div
-          className={`header__actions${isToolbar ? " header__actions--menu-view" : ""}`}
-        >
+        <div className={`header__actions${isToolbar ? " header__actions--menu-view" : ""}`}>
           {showSearch && (
             <input
               type="search"
@@ -313,9 +299,7 @@ export function Header({
               aria-label="Search"
               placeholder="Search"
               value={searchQuery}
-              onChange={(event) =>
-                onSearchQueryChange?.(event.currentTarget.value)
-              }
+              onChange={(event) => onSearchQueryChange?.(event.currentTarget.value)}
             />
           )}
           {menuView !== undefined && onMenuViewChange && showCategorySelect && (
@@ -330,7 +314,7 @@ export function Header({
               <option value="" disabled>
                 Categories
               </option>
-              {categories.map((category) => (
+              {categoriesWithSubcategories.map((category) => (
                 <optgroup key={category.id} label={category.name}>
                   {category.subCategories.map((subcategory) => (
                     <option key={subcategory.id} value={subcategory.id}>
@@ -513,34 +497,6 @@ export function Header({
           )}
         </div>
       </header>
-      {showCallWaiter && (
-        <Link
-          to={{
-            pathname: "/call-waiter",
-            search: callWaiterSearch ? `?${callWaiterSearch}` : "",
-          }}
-          className="call-waiter-fab"
-          aria-label="Call waiter for assistance"
-        >
-          <span className="call-waiter-fab__icon" aria-hidden="true">
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-            >
-              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
-              <path d="M10 21h4" />
-            </svg>
-          </span>
-          <span>
-            <strong>Call Waiter</strong>
-            <small>Need assistance?</small>
-          </span>
-        </Link>
-      )}
       {/* <div className="ai-order-fab-group">
         {showCallWaiter && (
           <Link
