@@ -22,6 +22,9 @@ interface ReservationDetailsInput {
   urlReservationCategory: string;
   urlReservationTitle: string;
   urlBookingType: string;
+  urlPackageName: string;
+  urlPackageBudget: string;
+  urlPackageDescription: string;
   urlExtraDetails: Record<string, unknown> | null;
   momentName: string;
   readParam: (...keys: string[]) => string;
@@ -48,6 +51,9 @@ export function getReservationDetails(input: ReservationDetailsInput): Reservati
     urlReservationCategory,
     urlReservationTitle,
     urlBookingType,
+    urlPackageName,
+    urlPackageBudget,
+    urlPackageDescription,
     urlExtraDetails,
     momentName,
     readParam,
@@ -99,12 +105,26 @@ export function getReservationDetails(input: ReservationDetailsInput): Reservati
   const category = urlReservationCategory || (urlGameName ? "GAMING" : "TABLE_RESERVATION");
   const title = urlGameName
     ? `Gaming: ${urlGameName}`
-    : urlReservationTitle || urlBookingType || (isTableReservation ? "Table Reservation" : "Reservation");
+    : urlPackageName || urlReservationTitle || urlBookingType || (isTableReservation ? "Table Reservation" : "Reservation");
+  const extraDetails = { ...(urlExtraDetails || {}) };
+  if (!urlExtraDetails) {
+    extraDetails.id = urlGameId || readParam("eventId") || "";
+    extraDetails.name = urlGameName || title;
+  }
+  if (urlPackageName) {
+    extraDetails.name = urlPackageName;
+    extraDetails.packageName = urlPackageName;
+  }
+  if (urlPackageBudget) extraDetails.budget = urlPackageBudget;
+  if (urlPackageDescription) {
+    extraDetails.description = urlPackageDescription;
+    extraDetails.packageDescription = urlPackageDescription;
+  }
 
   return {
     category,
     title,
-    extraDetails: urlExtraDetails || { id: urlGameId || readParam("eventId") || "", name: urlGameName || title },
+    extraDetails,
   };
 }
 
@@ -139,6 +159,9 @@ export function getSelectedDetails(p: {
   urlOfferPrice: string;
   urlBookingType: string;
   urlReservationTitle: string;
+  urlPackageName: string;
+  urlPackageBudget: string;
+  urlPackageDescription: string;
   readParam: (...keys: string[]) => string;
 }): Array<[string, string]> {
   if (p.isCallWaiterRequest) {
@@ -194,8 +217,10 @@ export function getSelectedDetails(p: {
   if (p.urlBookingType) {
     return [
       ["Type", p.urlBookingType || "Reservation"],
-      ["Name", p.readParam("eventName") || p.urlReservationTitle || ""],
-      ["Price", p.urlMomentPrice ? `AED ${p.urlMomentPrice}` : ""],
+      ["Name", p.urlPackageName || p.readParam("eventName") || p.urlReservationTitle || ""],
+      ["Budget", p.urlPackageBudget],
+      ["Description", p.urlPackageDescription],
+      ["Price", !p.urlPackageName && p.urlMomentPrice ? `AED ${p.urlMomentPrice}` : ""],
     ].filter(([, v]) => v) as Array<[string, string]>;
   }
 

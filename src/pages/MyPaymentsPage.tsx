@@ -9,7 +9,7 @@ import { useSession } from "@/context/SessionContext";
 import { useAppSelector } from "@/store/hooks";
 import { selectReturningCustomer } from "@/store/slices/qrContextSlice";
 import type { PlacedOrder } from "@/types/cart.types";
-import { formatAED, formatOrderTime, formatTable } from "@/utils/format";
+import { formatAED, formatTable, formatTimeInZone } from "@/utils/format";
 import { readLocal } from "@/utils/storage";
 
 const ORDER_KEY = "ff_last_order_v1";
@@ -146,7 +146,7 @@ export function MyPaymentsPage() {
                     <div><dt>Table</dt><dd>{formatTable(order.tableNo)}</dd></div>
                     <div><dt>Method</dt><dd>{order.paymentMethod || "Not provided"}</dd></div>
                     <div><dt>Payment reference</dt><dd>{order.paymentReference || "—"}</dd></div>
-                    <div><dt>Date</dt><dd>{order.orderDateTime ? formatOrderTime(order.orderDateTime) : "—"}</dd></div>
+                    <div><dt>Date</dt><dd>{formatTimeInZone(order.orderDateTime, websiteConfig?.timezone)}</dd></div>
                   </dl>
                   {isCurrentOrder && (
                     <Link to="/pay-bill" className="btn btn-primary payment-record__action">

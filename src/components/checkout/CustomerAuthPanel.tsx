@@ -623,14 +623,15 @@ export function CustomerAuthPanel() {
           </div>
         )}
       </form>
-
-      
-        <div className="customer-auth-panel__google-divider"><span>or continue with</span></div>
-        <div className={`customer-auth-panel__choices${otpSent ? " is-guest-only" : ""}`}>
+ <div className="customer-auth-panel__google-divider">
+              <span>or continue with</span>
+            </div>
+      <div className={`customer-auth-panel__choices${otpSent ? " is-guest-only" : ""}`}>
         {!otpSent && (
-          
           <div className="customer-auth-panel__google">
-            {/* <div className="customer-auth-panel__google-divider"><span>or continue with</span></div> */}
+            {/* <div className="customer-auth-panel__google-divider">
+              <span>or continue with</span>
+            </div> */}
             <button
               type="button"
               className="btn btn-primary customer-auth-panel__google-button"
@@ -646,7 +647,6 @@ export function CustomerAuthPanel() {
               {isSubmitting ? "Connecting to Google…" : "Continue with Google"}
             </button>
             {googleAuthError && <p className="checkout-inline-error" role="alert">{googleAuthError}</p>}
-            
           </div>
         )}
 

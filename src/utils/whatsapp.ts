@@ -1,5 +1,5 @@
 import { URLS } from "@/config/urls";
-import { formatAED } from "@/utils/format";
+import { formatAED, formatTimeInZone } from "@/utils/format";
 import { normalizeCustomerName } from "@/utils/customerName";
 import type { CartItem } from "@/types/cart.types";
 
@@ -52,6 +52,8 @@ export function buildOrderWhatsAppMessage(params: {
   peopleCount?: string;
   email?: string;
   orderDateTime: string;
+  /** Restaurant time zone, e.g. "Asia/Dubai". */
+  timeZone?: string | null;
   items: CartItem[];
   total: number;
 }): string {
@@ -69,7 +71,7 @@ export function buildOrderWhatsAppMessage(params: {
       : null,
     params.table ? `Table: ${params.table}` : null,
     params.peopleCount ? `Guests: ${params.peopleCount}` : null,
-    `When: ${params.orderDateTime}`,
+    `When: ${formatTimeInZone(params.orderDateTime, params.timeZone)}`,
     "Items:",
     ...params.items.map((item) => {
       const name = item.variant ? `${item.name} (${item.variant})` : item.name;
@@ -82,7 +84,7 @@ export function buildOrderWhatsAppMessage(params: {
 }
 
 export function buildPrivateExperienceWhatsAppMessage(params: {
-  enquiryId?: string | null;
+  enquiryNo?: string | null;
   restaurantName?: string;
   guestName: string;
   mobile: string;
@@ -104,7 +106,7 @@ export function buildPrivateExperienceWhatsAppMessage(params: {
 }): string {
   const lines = [
     `New Private Experience Enquiry — ${params.restaurantName || "The Desire Lounge"}`,
-    params.enquiryId ? `Enquiry ID: ${params.enquiryId}` : null,
+    params.enquiryNo ? `Enquiry No: ${params.enquiryNo}` : null,
     `Guest: ${normalizeCustomerName("", "", params.guestName) || params.guestName.trim()}`,
     `Mobile: ${params.countryCode} ${params.mobile}`,
     params.email ? `Email: ${params.email}` : null,

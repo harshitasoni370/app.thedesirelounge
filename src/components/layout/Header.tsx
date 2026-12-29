@@ -152,8 +152,13 @@ export function Header({
     }
     if (deviceId) loginParams.set("deviceId", deviceId);
     loginParams.set("auth", "login");
-    if (location.pathname !== "/checkout" && returnToCurrentPage) {
-      loginParams.set("returnTo", `${location.pathname}${location.search}`);
+    const returnTo = location.pathname === "/confirm"
+      ? `/categories${returnToCurrentPage ? location.search : ""}`
+      : location.pathname !== "/checkout" && returnToCurrentPage
+        ? `${location.pathname}${location.search}`
+        : null;
+    if (returnTo) {
+      loginParams.set("returnTo", returnTo);
     } else {
       loginParams.delete("returnTo");
     }

@@ -103,6 +103,22 @@ export function useCheckoutParams(
       return null;
     }
   })();
+  const readExtraDetail = (...keys: string[]) => {
+    const wanted = new Set(keys.map((key) => key.toLowerCase()));
+    const entry = Object.entries(urlExtraDetails || {}).find(([key]) =>
+      wanted.has(key.toLowerCase())
+    );
+    const value = entry?.[1];
+    return typeof value === "string" || typeof value === "number" ? String(value) : "";
+  };
+  const urlPackageName =
+    readParam("packageName") || readExtraDetail("packageName", "name");
+  const urlPackageBudget =
+    readParam("budgetId", "budget", "packageBudget", "packagePrice", "price") ||
+    readExtraDetail("budgetId", "budget", "price");
+  const urlPackageDescription =
+    readParam("packageDescription", "description") ||
+    readExtraDetail("packageDescription", "description");
   const extraEventTypeId = Object.entries(urlExtraDetails || {}).find(
     ([key, value]) => key.toLowerCase() === "eventtypeid" && typeof value === "string"
   )?.[1];
@@ -210,6 +226,9 @@ export function useCheckoutParams(
     isPrivateExperience,
     urlReservationTitle,
     urlCategory,
+    urlPackageName,
+    urlPackageBudget,
+    urlPackageDescription,
     urlExtraDetails,
     urlEventTypeId,
     isSessionReservation,

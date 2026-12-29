@@ -14,6 +14,7 @@ import {
   fetchPrivateExperienceOptions,
   getPrivateExperienceErrorMessage,
   submitPrivateExperienceBooking,
+  type PrivateExperienceOption,
   type PrivateExperienceOptions,
 } from "@/api/privateExperience.api";
 
@@ -29,6 +30,61 @@ interface Props {
   today: string;
   initialEventType?: string;
   initialPackageName?: string;
+  initialBudget?: string;
+  initialPackageDescription?: string;
+}
+
+function findBudgetOptionId(
+  options: PrivateExperienceOption[] | undefined,
+  requestedBudget: string,
+): string {
+  const requested = requestedBudget.trim();
+  if (!requested || !options?.length) return "";
+
+  const exact = options.find(
+    (option) => option.id === requested || normalizeBudget(option.name) === normalizeBudget(requested),
+  );
+  if (exact) return exact.id;
+
+  const requestedAmounts = requested.replace(/,/g, "").match(/\d+(?:\.\d+)?/g)?.map(Number) || [];
+  if (!requestedAmounts.length) return "";
+
+  const matches = options.filter((option) => {
+    const optionAmounts = option.name.replace(/,/g, "").match(/\d+(?:\.\d+)?/g)?.map(Number) || [];
+    if (requestedAmounts.length === 2) {
+      return optionAmounts.length === 2 &&
+        requestedAmounts[0] === optionAmounts[0] &&
+        requestedAmounts[1] === optionAmounts[1];
+    }
+
+    const amount = requestedAmounts[0];
+    if (optionAmounts.length === 2) {
+      return amount >= optionAmounts[0] && amount <= optionAmounts[1];
+    }
+    if (optionAmounts.length !== 1) return false;
+
+    const label = option.name.toLowerCase();
+    if (/\b(below|under|up to|less than|maximum|max)\b/.test(label)) {
+      return amount <= optionAmounts[0];
+    }
+    if (/\b(over|above|more than|minimum|min)\b/.test(label) || label.includes("+")) {
+      return amount >= optionAmounts[0];
+    }
+    return amount === optionAmounts[0];
+  });
+
+  return matches.length === 1 ? matches[0].id : "";
+}
+
+function normalizeBudget(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/,/g, "")
+    .replace(/\b(aed|dhs?|dirhams?)\b/g, "")
+    .replace(/[–—]/g, "-")
+    .replace(/\s*-\s*/g, "-")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 export function PrivateExperienceEnquiryForm({
@@ -43,6 +99,8 @@ export function PrivateExperienceEnquiryForm({
   today,
   initialEventType = "",
   initialPackageName = "",
+  initialBudget = "",
+  initialPackageDescription = "",
 }: Props) {
   const customerName = customer?.name ||
     [customer?.firstName, customer?.lastName].filter(Boolean).join(" ");
@@ -71,10 +129,15 @@ export function PrivateExperienceEnquiryForm({
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [reference, setReference] = useState("");
+  const [enquiryNo, setEnquiryNo] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const successRef = useRef<HTMLElement>(null);
+  const appliedInitialBudgetRef = useRef("");
+  const initialBudgetOptionId = findBudgetOptionId(options?.budgets, initialBudget);
+  const selectedBudgetId =
+    budgetId ||
+    (appliedInitialBudgetRef.current !== initialBudget ? initialBudgetOptionId : "");
   const countryCode = `+${getCountryCallingCode(country)}`;
   const whatsappCountryCode = companyCountryCode || defaultCountryCode || "+971";
   const fallbackWhatsAppPhone = new URL(URLS.contact.whatsapp).pathname.replace(/\D/g, "");
@@ -87,9 +150,9 @@ export function PrivateExperienceEnquiryForm({
       ? `+${contactPhoneDigits}`
       : `+${contactCountryDigits}${contactPhoneDigits.replace(/^0/, "")}`;
 
-  const buildEnquiryMessage = (enquiryId?: string | null) =>
+  const buildEnquiryMessage = (referenceNo?: string | null) =>
     buildPrivateExperienceWhatsAppMessage({
-      enquiryId,
+      enquiryNo: referenceNo,
       restaurantName: companyName,
       guestName: name,
       mobile,
@@ -107,9 +170,9 @@ export function PrivateExperienceEnquiryForm({
       services: services
         .map((serviceId) => options?.services.find((option) => option.id === serviceId)?.name)
         .filter((service): service is string => Boolean(service)),
-      budget: options?.budgets.find((option) => option.id === budgetId)?.name,
+      budget: options?.budgets.find((option) => option.id === selectedBudgetId)?.name,
       contactMethod: options?.contactMethods.find((option) => option.id === contactMethodId)?.name,
-      additionalRequirements: additionalRequirements.trim() || undefined,
+      additionalRequirements: getAdditionalRequirements() || undefined,
     });
 
   useEffect(() => {
@@ -131,6 +194,7 @@ export function PrivateExperienceEnquiryForm({
     setLocationTypeId("");
     setServices([]);
     setBudgetId("");
+    appliedInitialBudgetRef.current = "";
     setContactMethodId("");
     setLoadingOptions(true);
     setOptionsError("");
@@ -154,6 +218,32 @@ export function PrivateExperienceEnquiryForm({
   useEffect(() => {
     if (initialPackageName) setPackageName(initialPackageName);
   }, [initialPackageName]);
+
+  useEffect(() => {
+    if (!options) {
+      appliedInitialBudgetRef.current = "";
+      return;
+    }
+    if (!initialBudget || appliedInitialBudgetRef.current === initialBudget) return;
+    appliedInitialBudgetRef.current = initialBudget;
+    if (initialBudgetOptionId) setBudgetId(initialBudgetOptionId);
+  }, [initialBudget, initialBudgetOptionId, options]);
+
+  const getAdditionalRequirements = () => {
+    const selectedBudgetName =
+      options?.budgets.find((option) => option.id === selectedBudgetId)?.name ||
+      (!initialBudgetOptionId ? initialBudget.trim() : "");
+    return [
+      packageName.trim() ? `Package: ${packageName.trim()}` : "",
+      selectedBudgetName ? `Estimated budget: ${selectedBudgetName}` : "",
+      initialPackageDescription.trim()
+        ? `Package description: ${initialPackageDescription.trim()}`
+        : "",
+      additionalRequirements.trim(),
+    ]
+      .filter(Boolean)
+      .join("\n");
+  };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -186,18 +276,15 @@ export function PrivateExperienceEnquiryForm({
         endTime: endTime ? `${endTime}:00` : null,
         guestCount: Number(guestCount),
         serviceIds: services,
-        budgetId: budgetId || null,
-        additionalRequirements: [
-          packageName.trim() ? `Package: ${packageName.trim()}` : "",
-          additionalRequirements.trim(),
-        ].filter(Boolean).join("\n"),
+        budgetId: selectedBudgetId || null,
+        additionalRequirements: getAdditionalRequirements(),
         contactMethodId,
         termsAccepted: true,
       });
-      setReference(result.reference || "");
+      setEnquiryNo(result.enquiryNo || "");
       setNotice("We have received your private experience request. Our team will review it and contact you shortly.");
       notifyWhatsApp(
-        buildEnquiryMessage(result.reference),
+        buildEnquiryMessage(result.enquiryNo),
         contactPhone,
         whatsappCountryCode,
       );
@@ -245,9 +332,9 @@ export function PrivateExperienceEnquiryForm({
             <strong><i aria-hidden="true" />Submitted</strong>
           </div>
           <div>
-            <span>Enquiry ID</span>
+            <span>Enquiry No.</span>
             <strong className="private-experience-success__reference">
-              {reference || "Not returned by the booking system"}
+              {enquiryNo || "Not returned by the booking system"}
             </strong>
           </div>
         </div>
@@ -260,7 +347,7 @@ export function PrivateExperienceEnquiryForm({
           <button
             type="button"
             className="btn btn-outline private-experience-success__whatsapp"
-            onClick={() => notifyWhatsApp(buildEnquiryMessage(reference), contactPhone, whatsappCountryCode)}
+            onClick={() => notifyWhatsApp(buildEnquiryMessage(enquiryNo), contactPhone, whatsappCountryCode)}
           >
             View enquiry on WhatsApp
           </button>
@@ -454,7 +541,7 @@ export function PrivateExperienceEnquiryForm({
           <select
             id="private-budget"
             className="form-select"
-            value={budgetId}
+            value={selectedBudgetId}
             onChange={(event) => setBudgetId(event.target.value)}
             disabled={loadingOptions || !options}
           >
@@ -472,6 +559,9 @@ export function PrivateExperienceEnquiryForm({
             placeholder="Enter the name of the package you are interested in"
             onChange={(event) => setPackageName(event.target.value)}
           />
+          {initialPackageDescription && (
+            <p className="form-help">Package details: {initialPackageDescription}</p>
+          )}
         </div>
 
         <div className="form-group private-experience-fields__full">

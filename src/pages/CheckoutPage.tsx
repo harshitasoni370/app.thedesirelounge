@@ -16,6 +16,7 @@ import { useCustomerAuth } from "@/context/CustomerAuthContext";
 import { useToast } from "@/context/ToastContext";
 import {
   formatDateTimeInZone,
+  formatTimeInZone,
   formatAED,
   generateOrderId,
   getDateTimeInZone,
@@ -52,18 +53,23 @@ import { getOrCreateDeviceId } from "@/utils/deviceId";
 import { hasQrFlowContext } from "@/api/axiosClient";
 import type { CheckoutInfo, CustomerAddress, GuestType, OrderType, PlacedOrder } from "@/types/cart.types";
 import { getDeliveryPolicy, isAddressServiceable } from "@/utils/deliveryPolicy";
-import type { PlaceOrderRequest, ReservationApiRecord } from "@/types/api.types";
 import {
-  notifyWhatsApp,
   buildOrderWhatsAppMessage,
   buildReservationWhatsAppMessage,
+  notifyWhatsApp,
 } from "@/utils/whatsapp";
+import type { PlaceOrderRequest, ReservationApiRecord } from "@/types/api.types";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { checkDevice, selectReturningCustomer, selectDeviceId, selectCheckDeviceStatus } from "@/store/slices/qrContextSlice";
 
 const ORDER_KEY = "ff_last_order_v1";
 const RESERVATION_KEY = "ff_last_reservation_v1";
 const CHECKOUT_DRAFT_KEY = "ff_checkout_draft_v1";
+const ORDER_TYPE_LABELS: Record<OrderType, string> = {
+  "dine-in": "Dine-In",
+  takeaway: "Takeaway",
+  "home-delivery": "Home Delivery",
+};
 
 interface CheckoutDraft {
   guestType?: GuestType;
@@ -229,6 +235,9 @@ export function CheckoutPage() {
     country === websiteCountry && websiteConfig?.timezone
       ? websiteConfig.timezone
       : getTimeZoneForCountry(country) || websiteConfig?.timezone || undefined;
+  // Messages to the restaurant always use the restaurant's own time zone.
+  const restaurantTimeZone =
+    websiteConfig?.timezone || (websiteCountry ? getTimeZoneForCountry(websiteCountry) : undefined);
   const initialDateTime = getDateTimeInZone(selectedTimeZone);
   const today = initialDateTime.date;
   const reservationDateMin =
@@ -254,7 +263,7 @@ export function CheckoutPage() {
   const [hasEditedReservationTime, setHasEditedReservationTime] = useState(Boolean(checkoutDraft?.reservationTime));
   const [specialRequest, setSpecialRequest] = useState(checkoutDraft?.specialRequest ?? p.urlSpecialRequest);
   const [momentName, setMomentName] = useState(checkoutDraft?.momentName ?? p.urlMomentName);
-  const [orderType, setOrderType] = useState<OrderType>(checkoutDraft?.orderType ?? "dine-in");
+  const [orderType, setOrderType] = useState<OrderType>("dine-in");
   const [orderTypeOptions, setOrderTypeOptions] = useState<OrderTypeOption[]>([]);
   const [orderTypesLoading, setOrderTypesLoading] = useState(false);
   const [orderTypesError, setOrderTypesError] = useState<string | null>(null);
@@ -305,10 +314,17 @@ export function CheckoutPage() {
   const deliveryServiceable = Boolean(
     deliveryAddress && isAddressServiceable(deliveryAddress.area, deliveryAddress.emirate, deliveryPolicy.serviceableAreas)
   );
-  const availableOrderTypeOptions = signedInCustomer
-    ? orderTypeOptions
-    : orderTypeOptions.filter((option) => option.value !== "home-delivery");
+  const availableOrderTypeOptions = orderTypeOptions;
   const hasSelectedOrderType = availableOrderTypeOptions.some((option) => option.value === orderType);
+  const signInForDelivery = () => {
+    const nextParams = new URLSearchParams(location.search);
+    nextParams.delete("guest");
+    nextParams.set("auth", "login");
+    navigate({
+      pathname: "/checkout",
+      search: nextParams.size ? `?${nextParams.toString()}` : "",
+    }, { replace: true });
+  };
   useEffect(() => {
     if (availableOrderTypeOptions.length === 0) return;
     if (!availableOrderTypeOptions.some((option) => option.value === orderType)) {
@@ -618,6 +634,7 @@ export function CheckoutPage() {
     // submit instead of only the reservation one.
     const isCombinedSubmit = isReturningFromReservation && items.length > 0;
     let guestCustomerId: string | null = null;
+    let reservationWhatsAppMessage: string | null = null;
 
     if (p.isReservationCheckout) {
       if (!p.reservationCompanyId || !p.reservationBranchId) {
@@ -652,7 +669,7 @@ export function CheckoutPage() {
             customerId: reservationCustomerId,
             guestCount: Number(checkout.people) || 1,
             reservationDateTime: formatDateTimeInZone(defaultedDate, defaultedTime, selectedTimeZone),
-            reservationTitle: null,
+            reservationTitle: p.urlPackageName ? title : null,
             ...(isGuid(tableId) ? { tableId } : {}),
             specialRequest,
             deviceId,
@@ -663,23 +680,26 @@ export function CheckoutPage() {
         );
 
         saveReservationConfirmation(reservation, checkout, title, extraDetails);
-
-        notifyWhatsApp(
-          buildReservationWhatsAppMessage({
-            reservationTitle: title,
-            restaurantName: websiteConfig?.siteName || websiteConfig?.companyName || undefined,
-            guestName: checkout.name || "Guest",
-            mobile: checkout.phone,
-            countryCode: checkout.countryCode,
-            reservationDateTime: `${defaultedDate} ${defaultedTime}`,
-            table: checkout.table,
-            peopleCount: checkout.people,
-          }),
-          websiteConfig?.phone,
-          websiteConfig?.countryCode
-        );
+        reservationWhatsAppMessage = buildReservationWhatsAppMessage({
+          reservationTitle: title,
+          restaurantName: websiteConfig?.siteName || websiteConfig?.companyName || undefined,
+          guestName: checkout.name || "Guest",
+          mobile: checkout.phone,
+          countryCode: checkout.countryCode,
+          reservationDateTime: formatTimeInZone(
+            formatDateTimeInZone(defaultedDate, defaultedTime, selectedTimeZone),
+            selectedTimeZone,
+          ),
+          table: checkout.table,
+          peopleCount: checkout.people,
+        });
 
         if (!isCombinedSubmit) {
+          notifyWhatsApp(
+            reservationWhatsAppMessage,
+            websiteConfig?.phone,
+            websiteConfig?.countryCode,
+          );
           refreshDeviceRecognition();
           showToast(`${title} reservation submitted successfully`);
           removeSession(checkoutDraftKey);
@@ -701,6 +721,13 @@ export function CheckoutPage() {
       if (p.isReservationCheckout) {
         // Combined submit but the cart emptied mid-flight — reservation
         // already succeeded above, nothing left to order.
+        if (reservationWhatsAppMessage) {
+          notifyWhatsApp(
+            reservationWhatsAppMessage,
+            websiteConfig?.phone,
+            websiteConfig?.countryCode,
+          );
+        }
         refreshDeviceRecognition();
         showToast("Reservation submitted successfully");
         removeSession(checkoutDraftKey);
@@ -736,6 +763,13 @@ export function CheckoutPage() {
       const syncedCartId = await rebuildServerCart();
       if (!syncedCartId) {
         if (p.isReservationCheckout) {
+          if (reservationWhatsAppMessage) {
+            notifyWhatsApp(
+              reservationWhatsAppMessage,
+              websiteConfig?.phone,
+              websiteConfig?.countryCode,
+            );
+          }
           showToast("Reservation submitted successfully");
           removeSession(checkoutDraftKey);
           navigate("/confirm");
@@ -790,6 +824,13 @@ export function CheckoutPage() {
       );
       if (isCombinedSubmit) {
         // Reservation already went through — still take them to confirm.
+        if (reservationWhatsAppMessage) {
+          notifyWhatsApp(
+            reservationWhatsAppMessage,
+            websiteConfig?.phone,
+            websiteConfig?.countryCode,
+          );
+        }
         removeSession(checkoutDraftKey);
         navigate("/confirm");
       }
@@ -824,31 +865,34 @@ export function CheckoutPage() {
     };
 
     writeLocal(ORDER_KEY, order);
+    const orderWhatsAppMessage = buildOrderWhatsAppMessage({
+      orderNo: order.orderNo || order.orderId || order.id,
+      restaurantName: websiteConfig?.companyName || undefined,
+      guestName: checkout.name || "Guest",
+      mobile: checkout.phone,
+      countryCode: checkout.countryCode,
+      orderType: checkout.orderType,
+      pickupTime: checkout.pickupTime,
+      table: checkout.table || undefined,
+      peopleCount: checkout.people || undefined,
+      email: email.trim() || undefined,
+      orderDateTime: order.createdAt,
+      timeZone: restaurantTimeZone,
+      items: order.items,
+      total: order.total,
+    });
+    notifyWhatsApp(
+      reservationWhatsAppMessage
+        ? `${reservationWhatsAppMessage}\n\n${orderWhatsAppMessage}`
+        : orderWhatsAppMessage,
+      websiteConfig?.phone,
+      websiteConfig?.countryCode,
+    );
     playOrderNotificationSound("placed");
 
     if (checkout.table) {
       setTableNumber(checkout.table);
     }
-
-    notifyWhatsApp(
-      buildOrderWhatsAppMessage({
-        orderNo,
-        restaurantName: websiteConfig?.siteName || websiteConfig?.companyName || undefined,
-        guestName: checkout.name || "Guest",
-        mobile: checkout.phone,
-        countryCode: checkout.countryCode,
-        orderType: checkout.orderType,
-        pickupTime: checkout.orderType === "takeaway" ? checkout.pickupTime : undefined,
-        table: checkout.table,
-        peopleCount: checkout.people,
-        email: email.trim() || undefined,
-        orderDateTime: `${defaultedDate} ${defaultedTime}`,
-        items,
-        total: finalTotal,
-      }),
-      websiteConfig?.phone,
-      websiteConfig?.countryCode
-    );
 
     clearCart();
     refreshDeviceRecognition();
@@ -881,6 +925,10 @@ export function CheckoutPage() {
     if (isGuestCheckout) {
       if (restrictedCartItem) {
         showToast(`${restrictedCartItem.name} is not allowed for ${orderType === "takeaway" ? "Takeaway" : "Home Delivery"}`);
+        return;
+      }
+      if (orderType === "home-delivery") {
+        showToast("Sign in to choose or save a delivery address for your order.");
         return;
       }
       if (
@@ -1219,7 +1267,9 @@ export function CheckoutPage() {
             defaultCountryCode={websiteConfig?.countryCode || p.urlCountryCode}
             today={today}
             initialEventType={p.urlBookingType || p.urlCategoryName || p.urlMomentName}
-            initialPackageName={p.readParam("packageName")}
+            initialPackageName={p.urlPackageName}
+            initialBudget={p.urlPackageBudget}
+            initialPackageDescription={p.urlPackageDescription}
           />
         ) : (
           <>
@@ -1249,7 +1299,7 @@ export function CheckoutPage() {
                           </option>
                         )}
                         {availableOrderTypeOptions.map((option) => (
-                          <option key={option.id} value={option.value}>{option.name}</option>
+                          <option key={option.id} value={option.value}>{ORDER_TYPE_LABELS[option.value]}</option>
                         ))}
                       </select>
                       {orderTypesError && <p className="checkout-inline-error" role="alert">{orderTypesError}</p>}
@@ -1257,32 +1307,34 @@ export function CheckoutPage() {
                   )}
               {isGuestCheckout ? (
                 <>
-                  <div className="form-group">
-                    <label className="form-label" htmlFor="guest-order-table">Table Number</label>
-                    <select
-                      id="guest-order-table"
-                      className="form-select"
-                      value={selectedTableId}
-                      disabled={tablesLoading || qrTableSelected}
-                      required={orderType === "dine-in" && !qrTableSelected}
-                      onChange={(event) => handleTableChange(event.target.value)}
-                    >
-                      <option value="">
-                        {tablesLoading ? "Loading tables…" : "Select a table"}
-                      </option>
-                      {selectedTableId && !tables.some((option) => option.id === selectedTableId) && (
-                        <option value={selectedTableId}>{table || "Current table"}</option>
-                      )}
-                      {tables.map((option) => (
-                        <option key={option.id} value={option.id}>
-                          {option.name}{option.code ? ` (${option.code})` : ""}
+                  {orderType === "dine-in" && (
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="guest-order-table">Table Number</label>
+                      <select
+                        id="guest-order-table"
+                        className="form-select"
+                        value={selectedTableId}
+                        disabled={tablesLoading || qrTableSelected}
+                        required={!qrTableSelected}
+                        onChange={(event) => handleTableChange(event.target.value)}
+                      >
+                        <option value="">
+                          {tablesLoading ? "Loading tables…" : "Select a table"}
                         </option>
-                      ))}
-                    </select>
-                    {qrTableSelected && (
-                      <p className="form-help">Table selected by QR cannot be changed.</p>
-                    )}
-                  </div>
+                        {selectedTableId && !tables.some((option) => option.id === selectedTableId) && (
+                          <option value={selectedTableId}>{table || "Current table"}</option>
+                        )}
+                        {tables.map((option) => (
+                          <option key={option.id} value={option.id}>
+                            {option.name}{option.code ? ` (${option.code})` : ""}
+                          </option>
+                        ))}
+                      </select>
+                      {qrTableSelected && (
+                        <p className="form-help">Table selected by QR cannot be changed.</p>
+                      )}
+                    </div>
+                  )}
                 </>
               ) : guestType === "new" || p.isReservationCheckout ? (
                 <NewGuestFields
@@ -1356,7 +1408,7 @@ export function CheckoutPage() {
                 />
               )}
 
-              {!isGuestCheckout && !p.isReservationCheckout && !p.isCallWaiterRequest && orderType === "takeaway" && (
+              {!p.isReservationCheckout && !p.isCallWaiterRequest && orderType === "takeaway" && (
                 <section className="checkout-fulfillment" aria-labelledby="pickup-location-heading">
                   <h2 id="pickup-location-heading">Restaurant pickup</h2>
                   <address>{websiteConfig?.address || "Pickup location is not configured."}</address>
@@ -1365,25 +1417,37 @@ export function CheckoutPage() {
                 </section>
               )}
 
-              {!p.isReservationCheckout && !p.isCallWaiterRequest && orderType === "home-delivery" && signedInCustomer && (
+              {!p.isReservationCheckout && !p.isCallWaiterRequest && orderType === "home-delivery" && (
                 <section className="checkout-fulfillment" aria-labelledby="delivery-address-heading">
-                  <CustomerAddressBook
-                    customerId={signedInCustomer.customerId}
-                    heading="Delivery address"
-                    headingId="delivery-address-heading"
-                    onAddAddress={() => navigate("/profile", {
-                      state: { returnTo: `${location.pathname}${location.search}${location.hash}` },
-                    })}
-                    value={deliveryAddress}
-                    onChange={setDeliveryAddress}
-                    required
-                    serviceableAreas={deliveryPolicy.serviceableAreas}
-                  />
-                  {deliveryPolicy.deliveryCharge != null && deliveryServiceable && (
-                    <p className="checkout-fulfillment__charge">Delivery charge: {formatAED(deliveryCharge)}</p>
-                  )}
-                  {deliveryPolicy.deliveryCharge != null && (
-                    <p className="checkout-fulfillment__total">Order total: {formatAED(finalTotal)}</p>
+                  {signedInCustomer ? (
+                    <>
+                      <CustomerAddressBook
+                        customerId={signedInCustomer.customerId}
+                        heading="Delivery address"
+                        headingId="delivery-address-heading"
+                        onAddAddress={() => navigate("/profile", {
+                          state: { returnTo: `${location.pathname}${location.search}${location.hash}` },
+                        })}
+                        value={deliveryAddress}
+                        onChange={setDeliveryAddress}
+                        required
+                        serviceableAreas={deliveryPolicy.serviceableAreas}
+                      />
+                      {deliveryPolicy.deliveryCharge != null && deliveryServiceable && (
+                        <p className="checkout-fulfillment__charge">Delivery charge: {formatAED(deliveryCharge)}</p>
+                      )}
+                      {deliveryPolicy.deliveryCharge != null && (
+                        <p className="checkout-fulfillment__total">Order total: {formatAED(finalTotal)}</p>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <h2 id="delivery-address-heading">Delivery address</h2>
+                      <p>Sign in to choose or save a delivery address for your order.</p>
+                      <button type="button" className="btn btn-primary" onClick={signInForDelivery}>
+                        Sign in to add delivery address
+                      </button>
+                    </>
                   )}
                 </section>
               )}

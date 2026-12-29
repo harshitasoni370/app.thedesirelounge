@@ -252,6 +252,8 @@ export interface OrderDetailItemRecord {
   quantity: number;
   unitPrice: number;
   totalPrice: number;
+  itemStatus?: string | null;
+  reason?: string | null;
 }
 
 export interface OrderDetailRecord {
